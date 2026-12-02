@@ -177,13 +177,28 @@ test('inline HTML iframe preview settles and stays stable across scrolling', asy
   expect(beforeScroll.totalMutations).toBe(0)
   const initialParagraphOffset = sampled.samples[0].paragraphTop - sampled.sampledSurfaceTop
   const surface = page.getByTestId('html-artifact-surface').filter({ visible: true })
-  await artifact.evaluate((element) => {
-    const scroller = element.closest<HTMLElement>('[data-message-virtual-list-scroller]')!
-    const distance = element.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top
-    scroller.scrollBy({ top: distance + 16, behavior: 'instant' })
-  })
+  await messageList.press('End')
   await expect(artifact).not.toBeInViewport()
-  await artifact.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await expect
+    .poll(
+      async () => {
+        const key = await messageList.evaluate((list) => {
+          const preview = list.querySelector('[data-testid="html-artifact-surface"]')
+          if (!preview) return 'PageUp'
+          const viewport = list.getBoundingClientRect()
+          const bounds = preview.getBoundingClientRect()
+          if (bounds.bottom <= viewport.top) return 'PageUp'
+          if (bounds.top >= viewport.bottom) return 'PageDown'
+          if (bounds.top < viewport.top) return 'ArrowUp'
+          if (bounds.bottom > viewport.bottom) return 'ArrowDown'
+          return null
+        })
+        if (key) await messageList.press(key)
+        return key
+      },
+      { intervals: [200], timeout: 15_000 }
+    )
+    .toBeNull()
   await expect(surface).toBeInViewport({ ratio: 1 })
   const returnedGeometry = () =>
     surface.evaluate((element) => {
