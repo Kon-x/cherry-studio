@@ -33,10 +33,6 @@ describe('SeedRunner', () => {
       if (key === 'feature.provider_registry.data' && filename) {
         return resolve('packages/provider-registry/data', filename)
       }
-      if (key === 'feature.agents.builtin') {
-        const builtinRoot = resolve('resources/builtin-agents')
-        return filename ? resolve(builtinRoot, filename) : builtinRoot
-      }
 
       return filename ? `/mock/${key}/${filename}` : `/mock/${key}`
     })
@@ -207,14 +203,10 @@ describe('SeedRunner', () => {
       .from(preferenceTable)
       .where(eq(preferenceTable.key, EXTERNAL_SKILL_EXPORT_KEY))
       .get()
-    expect(preference?.value).toBe(false)
+    expect(preference).toBeUndefined()
   })
 
-  it.each([
-    { saved: undefined, expected: false },
-    { saved: false, expected: false },
-    { saved: true, expected: true }
-  ])('uses $expected when upgrading an installation with export preference $saved', ({ saved, expected }) => {
+  it.each([undefined, false, true])('preserves the retired export preference (%s) during upgrades', (saved) => {
     dbh.db
       .insert(appStateTable)
       .values({ key: BOOTSTRAP_MARKER_KEY, value: { completedAt: 1 } })
@@ -228,8 +220,8 @@ describe('SeedRunner', () => {
       dbh.db.select().from(preferenceTable).where(eq(preferenceTable.key, EXTERNAL_SKILL_EXPORT_KEY)).get()?.value
 
     new SeedRunner(dbh.db).runAll(seeders)
-    expect(readExportPreference()).toBe(expected)
+    expect(readExportPreference()).toBe(saved)
     new SeedRunner(dbh.db).runAll(seeders)
-    expect(readExportPreference()).toBe(expected)
+    expect(readExportPreference()).toBe(saved)
   })
 })

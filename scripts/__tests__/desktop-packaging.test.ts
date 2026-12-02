@@ -8,7 +8,7 @@ import { getExpectedReleaseArtifacts, getReleaseChannel } from '../release/artif
 
 const projectRoot = path.join(import.meta.dirname, '..', '..')
 describe('desktop packaging', () => {
-  it('keeps the existing global product and update identity', () => {
+  it('keeps the existing product identity and the fork update feed', () => {
     const config = parse(readFileSync(path.join(projectRoot, 'electron-builder.yml'), 'utf8'))
 
     expect({
@@ -23,7 +23,10 @@ describe('desktop packaging', () => {
       nsisGuid: '41a4ccd8-bcc0-5710-9eee-0e164da68057',
       productName: 'Cherry Studio',
       protocol: 'cherrystudio',
-      publish: expect.objectContaining({ provider: 'generic', url: 'https://releases.cherry-ai.com' }),
+      publish: expect.objectContaining({
+        provider: 'generic',
+        url: 'https://github.com/Kon-x/cherry-studio/releases/latest/download'
+      }),
       windowsArtifactName: '${productName}-${version}-${arch}-setup.${ext}'
     })
   })

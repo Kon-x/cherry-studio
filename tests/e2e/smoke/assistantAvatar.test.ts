@@ -3,6 +3,7 @@ import { rm, writeFile } from 'node:fs/promises'
 import { type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test'
 import sharp from 'sharp'
 
+import en from '../../../src/renderer/i18n/locales/en-us.json'
 import type { Assistant } from '../../../src/shared/data/types/assistant'
 import type { Message } from '../../../src/shared/data/types/message'
 import { createUniqueModelId } from '../../../src/shared/data/types/model'
@@ -85,7 +86,7 @@ async function openChat(page: Page) {
   const chat = page
     .locator('[data-ui~="app.sidebar"]')
     .filter({ visible: true })
-    .getByRole('button', { name: 'Chat', exact: true })
+    .getByRole('button', { name: en['title.chat'], exact: true })
     .first()
   for (let attempt = 0; attempt < 5; attempt++) {
     try {

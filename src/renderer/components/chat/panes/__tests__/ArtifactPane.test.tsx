@@ -1712,11 +1712,11 @@ describe('ArtifactPane', () => {
       render(<EditablePaneHarness workspacePath="/tmp/workspace" />)
       fireEvent.click(await screen.findByTestId('tree-node-notes.txt'))
       fireEvent.change(await screen.findByTestId('code-editor'), { target: { value: 'local draft' } })
-      fireEvent.click(screen.getByRole('button', { name: 'agent.preview_pane.toggle_tree' }))
+      fireEvent.click(screen.getByRole('button', { name: 'chat.preview_pane.toggle_tree' }))
       mockWorkspaceTree('/tmp/workspace', ['notes.txt', 'new.txt'])
       fireEvent.click(screen.getByRole('button', { name: 'agent.preview_pane.refresh.tree' }))
       expect(await screen.findByTestId('tree-node-new.txt')).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'agent.preview_pane.toggle_tree' }))
+      fireEvent.click(screen.getByRole('button', { name: 'chat.preview_pane.toggle_tree' }))
       expect(await screen.findByTestId('code-editor')).toHaveValue('local draft')
       expect(mocks.ipcRequest.mock.calls.filter(([route]) => route === 'file.edit.write')).toHaveLength(0)
     } finally {

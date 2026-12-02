@@ -3,20 +3,7 @@ import type { Page, TestInfo } from '@playwright/test'
 import en from '../../../src/renderer/i18n/locales/en-us.json'
 import { LATEST_PRIVACY_POLICY_VERSION } from '../../../src/shared/utils/constants'
 import { openSettingsSection } from '../regression/helpers/settings'
-import { expect, test as base } from './fixtures/electron.fixture'
-
-const test = base.extend({
-  electronApp: async ({ electronApp }, use, testInfo) => {
-    try {
-      await electronApp.context().tracing.start({ screenshots: true, snapshots: true })
-      await use(electronApp)
-    } finally {
-      const path = testInfo.outputPath('provider-api-host-reset-trace.zip')
-      await electronApp.context().tracing.stop({ path })
-      await testInfo.attach('provider-api-host-reset-trace', { path, contentType: 'application/zip' })
-    }
-  }
-})
+import { expect, test } from './fixtures/electron.fixture'
 
 async function attachScreenshot(page: Page, testInfo: TestInfo, name: string) {
   const path = testInfo.outputPath(`${name}.png`)

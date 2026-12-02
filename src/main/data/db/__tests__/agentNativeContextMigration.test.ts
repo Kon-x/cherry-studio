@@ -52,7 +52,7 @@ function assertArchive(
     string,
     unknown
   >
-  // 0037 moves the body into ordered part rows; every other column must survive unchanged.
+  // 0042 moves the body into ordered part rows; every other column must survive unchanged.
   const { data: beforeData, ...beforeColumns } = before as Record<string, unknown>
   const { parts, ...metadata } = JSON.parse(beforeData as string) as { parts: unknown[] }
   expect(row).toMatchObject(beforeColumns)
@@ -76,7 +76,7 @@ function assertArchive(
 describe('native context migrate-forward', () => {
   const dbh = setupTestDatabase({ beforeMigration: '0030_skill_mirror_export' })
 
-  it('preserves the 2.1.10 archive and dormant schedules through 0035 and repeated startup', () => {
+  it('preserves the 2.1.10 archive and dormant schedules through message-tree migration and repeated startup', () => {
     const { messageId, sessionId, workspaceId } = archive(dbh)
     dbh.db
       .insert(jobScheduleTable)
@@ -161,9 +161,12 @@ describe('native context migrate-forward', () => {
     applyMigrations(dbh.db, resolve('migrations/sqlite-drizzle'))
     applyMigrations(dbh.db, resolve('migrations/sqlite-drizzle'))
     assertArchive(dbh, messageId, before, attachment)
-    expect(dbh.sqlite.prepare('SELECT parent_id FROM agent_session_message WHERE id = ?').get(messageId)).toEqual({
-      parent_id: null
-    })
+    expect(
+      dbh.sqlite
+        .prepare(`SELECT root.session_id, root.role, root.parent_id FROM agent_session_message child
+          JOIN agent_session_message root ON root.id = child.parent_id WHERE child.id = ?`)
+        .get(messageId)
+    ).toEqual({ session_id: sessionId, role: 'root', parent_id: null })
     expect(
       dbh.sqlite
         .prepare('SELECT input_context_id, native_input_id FROM agent_session_message WHERE id = ?')

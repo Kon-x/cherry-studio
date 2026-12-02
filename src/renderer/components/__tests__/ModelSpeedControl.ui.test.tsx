@@ -411,8 +411,12 @@ describe('ModelSpeedControl service tiers', () => {
 
     render(<ControlledServiceTier model={openRouterModel} initialTier="auto" />)
 
-    expect(screen.getAllByRole('radio')).toHaveLength(3)
-    expect(screen.queryByRole('radio', { name: 'chat.speed.service_tier.auto' })).not.toBeInTheDocument()
+    expect(screen.getByRole('radiogroup', { name: 'chat.speed.service_tier.label' })).toHaveAttribute(
+      'data-value',
+      'auto'
+    )
+    expect(screen.getByRole('radio', { name: 'chat.speed.service_tier.auto' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByText('agent.speed.service_tier.unsupported')).toBeInTheDocument()
   })
 
   it('shows both the saved and effective tier in the trigger while they differ', () => {
@@ -424,7 +428,7 @@ describe('ModelSpeedControl service tiers', () => {
     render(<ControlledServiceTier model={openRouterModel} initialTier="auto" />)
 
     expect(screen.getByRole('button', { name: 'chat.speed.title' })).toHaveTextContent(
-      'agent.speed.service_tier.auto → agent.speed.service_tier.standard'
+      'chat.speed.service_tier.auto → chat.speed.service_tier.standard'
     )
   })
 

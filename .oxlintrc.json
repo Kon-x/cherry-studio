@@ -142,136 +142,13 @@
       }
     },
     {
-      "files": [
-        "packages/agent-runtime/src/textPartUpdates.ts",
-        "packages/agent-runtime-pi-durable/src/previewTextAppends.ts",
-        "packages/agent-runtime-pi-durable/src/toolOutputOps.ts"
-      ],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "(^|/)(pi-durable|content|projection|runtime|observation|messageObservation|ThreadMessageProjection|RootMessageProjection|ChildThreadProjection)([/.]|$)",
-                "message": "Preview decoding takes native operations only. Use the projection owner for snapshots and reconciliation."
-              },
-              {
-                "regex": ".*",
-                "importNames": [
-                  "ThreadFeed",
-                  "ThreadSnapshot",
-                  "RuntimeMessage",
-                  "CherryUIMessage",
-                  "MessageProjection",
-                  "messageObservation",
-                  "applyMessageParts"
-                ],
-                "message": "A part operation takes one target. Reconcile a source in its owner."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["packages/agent-runtime/src/stagePartUpdate.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              { "group": ["**", "!ai", "!./contracts", "!./acceptedToolPart", "!./immutable", "!./textPartUpdates"] }
-            ],
-            "paths": [
-              { "name": "ai", "allowImportNames": ["isToolUIPart"] },
-              { "name": "./contracts", "allowImportNames": ["LivePartInput", "RuntimePart", "RuntimePartEdit"] },
-              { "name": "./acceptedToolPart", "allowImportNames": ["snapshotToolPart"] },
-              { "name": "./immutable", "allowImportNames": ["immutable"] },
-              { "name": "./textPartUpdates", "allowImportNames": ["partEdits"] }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["packages/agent-runtime/src/observation.ts"],
-      "rules": {
-        "incremental-projection/addressed-writes": ["error", ["publishPart"]]
-      }
-    },
-    {
-      "files": ["packages/agent-runtime-claude-code/src/observation.ts"],
-      "rules": { "incremental-projection/addressed-writes": ["error", ["publish"]] }
-    },
-    {
-      "files": ["src/main/ai/agentSession/ThreadMessageProjection.ts"],
-      "rules": { "incremental-projection/addressed-writes": ["error", ["stageParts"]] }
-    },
-    {
       "files": ["src/main/ai/streamManager/TopicMessageProjection.ts"],
       "rules": { "incremental-projection/addressed-writes": ["error", ["relayAgentPart"]] }
-    },
-    {
-      "files": ["packages/agent-runtime-claude-code/src/projection.ts"],
-      "rules": { "incremental-projection/addressed-writes": ["error", ["partial", "applyResult", "deny", "spawnCall"]] }
-    },
-    {
-      "files": ["packages/agent-runtime-pi/src/runtimeProjection.ts"],
-      "rules": { "incremental-projection/addressed-writes": ["error", ["delta", "result", "nested"]] }
-    },
-    {
-      "files": ["packages/agent-runtime-pi-durable/src/projection.ts"],
-      "rules": {
-        "incremental-projection/addressed-writes": [
-          "error",
-          ["appendPreview", "updatePreviewParts", "previewTools", "commitToolResult"]
-        ]
-      }
-    },
-    {
-      "files": ["src/main/ai/agentSession/RootMessageProjection.ts"],
-      "rules": { "incremental-projection/addressed-writes": ["error", ["changePart"]] }
-    },
-    {
-      "files": ["src/main/ai/agentSession/ChildThreadProjection.ts"],
-      "rules": { "incremental-projection/addressed-writes": ["error", ["applyParts"]] }
     },
     {
       "files": ["src/main/ai/messages/MessageProjection.ts"],
       "rules": {
         "incremental-projection/addressed-writes": ["error", ["queuePart", "publishParts"]]
-      }
-    },
-    {
-      "files": ["packages/agent-runtime/src/textPartUpdates.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [{ "group": ["**", "!./contracts"] }],
-            "paths": [
-              {
-                "name": "./contracts",
-                "allowImportNames": [
-                  "LivePartInput",
-                  "MessageObservation",
-                  "NativePartUpdate",
-                  "RuntimePartEdit",
-                  "ObservationPayload",
-                  "ProjectionEvents"
-                ]
-              }
-            ]
-          }
-        ],
-        "no-restricted-properties": [
-          "error",
-          { "property": "snapshot" },
-          { "property": "readMessage" },
-          { "property": "materialize" },
-          { "property": "message" }
-        ]
       }
     },
     {
@@ -325,31 +202,6 @@
               {
                 "name": "@shared/ai/messageProjection",
                 "allowImportNames": ["LivePartPatch", "PartPlacement", "updatedPartValue"]
-              },
-              { "name": "@shared/data/types/message", "allowImportNames": ["CherryMessagePart"] }
-            ]
-          }
-        ],
-        "no-restricted-properties": [
-          "error",
-          { "property": "snapshot" },
-          { "property": "readMessage" },
-          { "property": "materialize" }
-        ]
-      }
-    },
-    {
-      "files": ["src/renderer/hooks/agent/useProjectionPart.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [{ "group": ["**", "!react", "!@renderer/types/message", "!@shared/data/types/message"] }],
-            "paths": [
-              { "name": "@renderer/types/message", "allowImportNames": ["ProjectionPartReader"] },
-              {
-                "name": "react",
-                "allowImportNames": ["createContext", "useCallback", "use", "useSyncExternalStore"]
               },
               { "name": "@shared/data/types/message", "allowImportNames": ["CherryMessagePart"] }
             ]

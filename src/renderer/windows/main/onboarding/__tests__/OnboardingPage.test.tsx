@@ -219,7 +219,6 @@ describe('OnboardingPage', () => {
     syncProviderModelsMock.mockResolvedValue([{ id: 'cherryin::gpt-4o-mini', providerId: 'cherryin', isEnabled: true }])
     dataApiMocks.get.mockImplementation(async (path: string) => {
       if (path === '/assistants') return { items: [], total: 0 }
-      if (path === '/agents') return { items: [], total: 0 }
       throw new Error(`Unexpected path: ${path}`)
     })
     dataApiMocks.patch.mockResolvedValue(undefined)
@@ -404,28 +403,13 @@ describe('OnboardingPage', () => {
     expect(screen.getByRole('button', { name: /onboarding\.select_model\.start/ })).toBeDisabled()
   })
 
-  it('preserves assistant and agent models unless both replacement conditions match', async () => {
-    dataApiMocks.get.mockImplementation(async (path: string) => {
-      if (path === '/assistants') {
-        return {
-          items: [
-            { id: 'assistant-1', modelId: CHERRYAI_DEFAULT_UNIQUE_MODEL_ID },
-            { id: 'assistant-2', modelId: CHERRYAI_DEFAULT_UNIQUE_MODEL_ID }
-          ],
-          total: 2
-        }
-      }
-      if (path === '/agents') {
-        return {
-          items: [
-            { id: 'ordinary-agent', model: null, configuration: {} },
-            { id: 'assistant-agent', model: 'anthropic::custom', configuration: { builtin_role: 'assistant' } },
-            { id: 'support-agent', model: 'openai::custom', configuration: { builtin_role: 'support' } }
-          ],
-          total: 3
-        }
-      }
-      throw new Error(`Unexpected path: ${path}`)
+  it('preserves existing assistants when more than one assistant exists', async () => {
+    dataApiMocks.get.mockResolvedValue({
+      items: [
+        { id: 'assistant-1', modelId: CHERRYAI_DEFAULT_UNIQUE_MODEL_ID },
+        { id: 'assistant-2', modelId: CHERRYAI_DEFAULT_UNIQUE_MODEL_ID }
+      ],
+      total: 2
     })
     render(<OnboardingPage />)
 
@@ -437,13 +421,6 @@ describe('OnboardingPage', () => {
     await act(async () => {
       await onDefaultModelSelected({ id: 'openai::gpt-4o', providerId: 'openai' })
     })
-    // The replacement decision reads both collections; they must have completed
-    // before the no-PATCH assertion means anything.
-    await waitFor(() => {
-      expect(dataApiMocks.get).toHaveBeenCalledWith('/assistants', expect.anything())
-      expect(dataApiMocks.get).toHaveBeenCalledWith('/agents', expect.anything())
-    })
-
     expect(dataApiMocks.patch).not.toHaveBeenCalled()
   })
 

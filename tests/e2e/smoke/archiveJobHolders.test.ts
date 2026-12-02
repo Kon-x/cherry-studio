@@ -15,7 +15,10 @@ const RELEASE =
   'Image-generation job references are released automatically when the job record is cleaned up, normally about 7 days after the job finishes; older records can be removed sooner and cleanup may be delayed. This file becomes eligible for background cleanup only after every reference is released, and other references can still block deletion.'
 
 // A job-held archived image must disclose its holder while preserving the file, job and association.
-test('Archive names the image-generation job blocking permanent deletion', async ({ mainWindow: page }, testInfo) => {
+test('Archive names the image-generation job blocking permanent deletion', async ({
+  electronApp,
+  mainWindow: page
+}, testInfo) => {
   const previous = await page.evaluate(async () => ({
     language: await window.api.preference.get('app.language'),
     onboarding: await window.api.preference.get('app.onboarding.provider_setup.status'),
@@ -41,7 +44,8 @@ test('Archive names the image-generation job blocking permanent deletion', async
     if (!result.ok) throw new Error('app.get_info failed')
     const dbPath = join(result.data.appDataPath, 'Data', 'cherrystudio.sqlite')
     await access(dbPath)
-    const relativePath = relative(await realpath(process.env.CS_DEV_PROFILE_ROOT!), await realpath(dbPath))
+    const profile = await electronApp.evaluate(() => process.env.CS_DEV_PROFILE_ROOT!)
+    const relativePath = relative(await realpath(profile), await realpath(dbPath))
     expect(relativePath).not.toBe('')
     expect(relativePath.startsWith('..')).toBe(false)
     expect(isAbsolute(relativePath)).toBe(false)

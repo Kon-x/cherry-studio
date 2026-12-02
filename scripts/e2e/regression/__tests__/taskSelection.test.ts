@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { caseGrep, parseTaskSelection, resolveWorkflowTasks, selectCases } from '../cases'
 
 describe('combined regression tasks', () => {
-  it('isolates provider setup, prompt polishing and browser recovery from their broader modules', () => {
-    expect(
-      selectCases(parseTaskSelection('custom-provider-chat,polish-prompts,browser-recovery')).map(({ id }) => id)
-    ).toEqual(['M-02', 'MP-16', 'MP-125'])
+  it('isolates provider setup and prompt polishing from their broader modules', () => {
+    expect(selectCases(parseTaskSelection('custom-provider-chat,polish-prompts')).map(({ id }) => id)).toEqual([
+      'M-02',
+      'MP-16'
+    ])
   })
 
   it('executes overlapping selections once in manifest order', () => {
@@ -41,8 +42,8 @@ describe('combined regression tasks', () => {
   })
 
   it('prepares Everything when it is part of a combined selection', () => {
-    expect(resolveWorkflowTasks({ suite: 'regression', task: 'chat-core,mcp-skills' })).toEqual({
-      task: 'chat-core,mcp-skills',
+    expect(resolveWorkflowTasks({ suite: 'regression', task: 'chat-core,everything-mcp' })).toEqual({
+      task: 'chat-core,everything-mcp',
       regression: 'true',
       prepare_mcp: 'true',
       smoke: 'none'

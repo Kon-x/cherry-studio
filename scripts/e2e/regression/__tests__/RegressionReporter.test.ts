@@ -59,7 +59,7 @@ describe('Playwright reporter contract', () => {
     reporter.onEnd({ status: 'passed', startTime: new Date(), duration: 10 })
     expect(getRunVerdict(readRun(paths.runState))).toBe('mock_pass')
     expect(readRun(paths.runState).metadata.task).toBe('startup-smoke,notes-smoke')
-    expect(readRun(paths.runState).cases['APP-01'].status).toBe('not_applicable')
+    expect(readRun(paths.runState).cases['M-02'].status).toBe('not_applicable')
   })
 
   it('retains the case fixture provenance and redacts sensitive values before reporting it', () => {
@@ -106,15 +106,18 @@ describe('Playwright reporter contract', () => {
     const paths = getRunPaths(directory)
     const startRun = readRun(paths.runState)
     writeRun(paths.runState, createRun({ ...startRun.metadata, task: 'all' }))
-    const pairing = { title: 'Pairing', annotations: [{ type: 'regression-case', description: 'MP-141' }] } as TestCase
+    const search = {
+      title: 'Global search',
+      annotations: [{ type: 'regression-case', description: 'MP-129' }]
+    } as TestCase
     const reporter = new RegressionReporter()
-    reporter.onBegin(config, { allTests: () => [startup, pairing] } as Suite)
+    reporter.onBegin(config, { allTests: () => [startup, search] } as Suite)
     reporter.onTestBegin(startup)
     reporter.onEnd({ status: 'failed', startTime: new Date(), duration: 10 })
     const run = readRun(paths.runState)
     expect(run.selections?.startup?.ids).toEqual(['S-01'])
-    expect(run.selections?.system?.ids).toEqual(['MP-141'])
-    expect(run.cases['MP-141'].status).toBe('pending')
+    expect(run.selections?.system?.ids).toEqual(['MP-129'])
+    expect(run.cases['MP-129'].status).toBe('pending')
   })
 
   it('persists the selection when the first collected case is not applicable', () => {
@@ -122,15 +125,21 @@ describe('Playwright reporter contract', () => {
     // record must already be on disk or the whole execution loses its selection evidence.
     const paths = getRunPaths(directory)
     const startRun = readRun(paths.runState)
-    writeRun(paths.runState, createRun({ ...startRun.metadata, task: 'mini-app-smoke' }))
-    const note = { title: 'Note', annotations: [{ type: 'regression-case', description: 'N-01' }] } as TestCase
-    const miniApp = { title: 'Mini App', annotations: [{ type: 'regression-case', description: 'APP-01' }] } as TestCase
+    writeRun(paths.runState, createRun({ ...startRun.metadata, task: 'custom-provider-chat' }))
+    const scroll = {
+      title: 'Scroll models',
+      annotations: [{ type: 'regression-case', description: 'M-03' }]
+    } as TestCase
+    const chat = {
+      title: 'Custom provider chat',
+      annotations: [{ type: 'regression-case', description: 'M-02' }]
+    } as TestCase
     const reporter = new RegressionReporter()
-    reporter.onBegin(config, { allTests: () => [note, miniApp] } as Suite)
-    reporter.onTestBegin(note)
+    reporter.onBegin(config, { allTests: () => [scroll, chat] } as Suite)
+    reporter.onTestBegin(scroll)
     const run = readRun(paths.runState)
-    expect(run.cases['N-01'].status).toBe('not_applicable')
-    expect(run.selections?.basicFeatures?.ids).toEqual(['N-01', 'APP-01'])
+    expect(run.cases['M-03'].status).toBe('not_applicable')
+    expect(run.selections?.modelsAndAssistants?.ids).toEqual(['M-03', 'M-02'])
   })
 
   it('does not mutate run state during enumeration without test execution', () => {

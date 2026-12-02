@@ -49,7 +49,7 @@ const assistant = {
   modelName: 'GPT-5.1',
   knowledgeBaseIds: [],
   mcpServerIds: [],
-  settings: { enableBrowser: true }
+  settings: {}
 } as unknown as Assistant
 
 describe('AssistantProfilePane', () => {
@@ -143,15 +143,12 @@ describe('AssistantProfilePane', () => {
       await waitFor(() => expect(dialog.requests).toEqual([{ kind: 'assistant', id: assistant.id }]))
     })
 
-    it('changes the model and the browser in place', async () => {
+    it('changes the model in place', async () => {
       const settings = settingsRegion()
 
       fireEvent.click(within(settings).getByRole('button', { name: 'Pick GPT-5.2' }))
-      fireEvent.click(within(settings).getByRole('switch', { name: 'Browser' }))
 
-      await waitFor(() => expect(patches).toHaveLength(2))
-      expect(patches[0]).toMatchObject({ modelId: 'openai::gpt-5.2' })
-      expect(patches[1]).toEqual({ settings: { enableBrowser: false } })
+      await waitFor(() => expect(patches).toEqual([{ modelId: 'openai::gpt-5.2' }]))
       expect(dialog.requests).toEqual([])
     })
 
@@ -201,7 +198,7 @@ describe('AssistantProfilePane', () => {
     it('tells the user when a change could not be saved', async () => {
       save.mockRejectedValue(new Error('offline'))
 
-      fireEvent.click(within(settingsRegion()).getByRole('switch', { name: 'Browser' }))
+      fireEvent.click(within(settingsRegion()).getByRole('button', { name: 'Pick GPT-5.2' }))
 
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Save failed'))
     })

@@ -53,8 +53,8 @@ const anchorExists = (domId: string) =>
   literalAnchorIds.has(domId) || [...dynamicAnchorPrefixes].some((prefix) => domId.startsWith(`${prefix}-`))
 
 describe('settings search index', () => {
-  it('excludes removed gateway and channel pages from navigation and search', () => {
-    for (const route of ['/settings/api-gateway', '/settings/channels']) {
+  it('excludes retired settings pages from navigation and search', () => {
+    for (const route of ['/settings/api-gateway', '/settings/channels', '/settings/browser']) {
       expect(settingsMenu.some((entry) => entry.route === route)).toBe(false)
       expect(settingsSearchSections.some((section) => section.route === route)).toBe(false)
     }
@@ -130,16 +130,6 @@ describe('settings search index', () => {
     )
     expect(results).not.toContainEqual(
       expect.objectContaining({ route: '/settings/appearance', focusId: 'setting-appearance-display-language' })
-    )
-  })
-
-  it.each([
-    { locale: enUS, language: 'en-US' },
-    { locale: zhCN, language: 'zh-CN' }
-  ])('finds the browser start page row by its translated title in $language', ({ locale }) => {
-    const t = (key: string) => String(lookup(locale, key) ?? key)
-    expect(rankEntries(t('settings.browser.startPage'), settingsSearchSections, t)).toContainEqual(
-      expect.objectContaining({ route: '/settings/browser', focusId: 'setting-browser-start-page' })
     )
   })
 
