@@ -177,22 +177,14 @@ test('inline HTML iframe preview settles and stays stable across scrolling', asy
   expect(beforeScroll.totalMutations).toBe(0)
   const initialParagraphOffset = sampled.samples[0].paragraphTop - sampled.sampledSurfaceTop
   const surface = page.getByTestId('html-artifact-surface').filter({ visible: true })
-  const inMessageViewport = () =>
-    messageList.evaluate((element) => {
-      const preview = element.querySelector('[data-testid="html-artifact-surface"]')
-      if (!preview) return false
-      const rect = preview.getBoundingClientRect()
-      const viewport = element.getBoundingClientRect()
-      return rect.top >= viewport.top && rect.bottom <= viewport.bottom
-    })
-  const scrollTop = await messageList.evaluate((element) => {
-    const initialOffset = element.scrollTop
-    element.scrollTo({ top: element.scrollHeight, behavior: 'instant' })
-    return initialOffset
+  await artifact.evaluate((element) => {
+    const scroller = element.closest<HTMLElement>('[data-message-virtual-list-scroller]')!
+    const distance = element.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top
+    scroller.scrollBy({ top: distance + 16, behavior: 'instant' })
   })
   await expect(artifact).not.toBeInViewport()
-  await messageList.evaluate((element, offset) => element.scrollTo({ top: offset, behavior: 'instant' }), scrollTop)
-  await expect.poll(inMessageViewport).toBe(true)
+  await artifact.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await expect(surface).toBeInViewport({ ratio: 1 })
   const returnedGeometry = () =>
     surface.evaluate((element) => {
       const marker = Array.from(document.querySelectorAll('p')).find((p) => p.textContent === 'after-block-marker')!
