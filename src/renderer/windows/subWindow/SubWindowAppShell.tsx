@@ -108,11 +108,6 @@ export const SubWindowAppShell = () => {
             .map((tab) => (
               <WebviewContainer key={tab.id} url={tab.url} isActive={tab.id === activeTabId} />
             ))}
-
-          {/* Mini-app keep-alive WebView pool — needed for /app/mini-app/<id>
-              route tabs, same as the main AppShell. The cache backing the pool
-              is per-window (Memory tier) so this sub-window manages its own
-              list independently of the main window. */}
         </main>
       </div>
     </WindowFrameProvider>

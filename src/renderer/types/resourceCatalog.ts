@@ -13,6 +13,8 @@ export type ResourceCreateValues = {
   description: string
   prompt: string
   knowledgeBaseIds: string[]
+  mcpServerIds?: string[]
+  enableWebSearch?: boolean
 }
 
 export type SortKey = 'updatedAt' | 'createdAt' | 'name'
@@ -23,6 +25,7 @@ interface ResourceItemBase<TType extends ResourceType, TRaw> {
   name: string
   description: string
   avatar: string
+  avatarSrc?: string
   model?: string
   createdAt: string
   updatedAt: string

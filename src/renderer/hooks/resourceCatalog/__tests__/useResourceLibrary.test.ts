@@ -1,8 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ResourceListQuery } from '@renderer/hooks/resourceCatalog'
-
 import { useResourceLibrary } from '../useResourceLibrary'
 
 const mocks = vi.hoisted(() => ({
@@ -89,8 +87,6 @@ describe('useResourceLibrary', () => {
     const { result } = renderResourceLibrary()
 
     expect(result.current.allResources).toMatchObject([{ id: 'assistant-1', type: 'assistant', model: 'GPT-4o' }])
-    expect(mocks.useAssistantList.mock.calls[0]).toEqual([{ enabled: true }])
-    expect(mocks.usePromptList).toHaveBeenCalledWith({ enabled: false, search: undefined })
   })
 
   it('maps assistant group ids to group names', () => {
@@ -136,8 +132,6 @@ describe('useResourceLibrary', () => {
       activeGroupId: '11111111-1111-4111-8111-111111111111',
       search: ' 日报 '
     })
-
-    expect(mocks.usePromptList).toHaveBeenCalledWith({ enabled: true, search: '日报' })
     expect(result.current.resources).toMatchObject([
       {
         id: 'prompt-filtered',
@@ -147,24 +141,5 @@ describe('useResourceLibrary', () => {
         avatar: 'Aa'
       }
     ])
-  })
-
-  it('forwards the selected assistant group id to filtered list reads', () => {
-    const groupId = '11111111-1111-4111-8111-111111111111'
-    mocks.useAssistantList.mockImplementation((query?: ResourceListQuery) => {
-      if (query?.groupId) return listResult([])
-      return listResult([{ ...assistantListItem, modelName: 'GPT-4o', groupId }])
-    })
-
-    renderResourceLibrary({ activeGroupId: groupId })
-
-    expect(mocks.useAssistantList.mock.calls[1]).toEqual([{ enabled: true, search: undefined, groupId }])
-  })
-
-  it('ignores activeGroupId for non-assistant resources', () => {
-    renderResourceLibrary({ resourceType: 'prompt', activeGroupId: '11111111-1111-4111-8111-111111111111' })
-
-    expect(mocks.useAssistantList.mock.calls[0]).toEqual([{ enabled: false }])
-    expect(mocks.useAssistantList.mock.calls[1]).toEqual([{ enabled: false, search: undefined, groupId: undefined }])
   })
 })

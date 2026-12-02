@@ -1,4 +1,3 @@
-import type { UIMessagePart } from 'ai'
 import { isToolUIPart } from 'ai'
 
 import {
@@ -7,6 +6,7 @@ import {
   type ToolResponseLike
 } from '@renderer/components/chat/messages/tools/toolResponse'
 import type { MessageToolApprovalMatch } from '@renderer/components/chat/messages/types'
+import { messagePartEntries, type MessagePartRows } from '@renderer/utils/message/messagePartRows'
 import type { CherryMessagePart } from '@shared/data/types/message'
 
 export type PermissionRequestComposerRequest = {
@@ -24,8 +24,16 @@ type PermissionToolPart = CherryMessagePart & {
   toolCallId: string
   state?: string
   input?: unknown
-  approval?: { id?: string }
+  approval?: { id?: string; approved?: boolean }
 }
+
+/** States in which a call is already decided or finished, so it must never prompt again. */
+const RESOLVED_TOOL_STATES: ReadonlySet<string> = new Set([
+  'approval-responded',
+  'output-available',
+  'output-error',
+  'output-denied'
+])
 
 function getToolDisplayName(toolResponse: ToolResponseLike): string {
   return toolResponse.tool.name
@@ -47,23 +55,27 @@ function getPermissionTitle(part: PermissionToolPart, fallback: string): string 
   return getStringField(part.input, ['question', 'message', 'prompt', 'title', 'description', 'path']) ?? fallback
 }
 
-/** Return the FIFO head from the newest reply that has pending tool permissions. */
+export function isPendingApprovalPart(part: CherryMessagePart): boolean {
+  if (!isToolUIPart(part) || !part.approval?.id) return false
+  // Some provider-executed tools carry an unresolved id before reporting approval-requested.
+  return (
+    part.state === APPROVAL_REQUESTED || (!RESOLVED_TOOL_STATES.has(part.state) && part.approval.approved === undefined)
+  )
+}
+
 export function findNextPendingPermissionRequest(
-  partsByMessageId: Record<string, CherryMessagePart[]>
+  partsByMessageId: MessagePartRows
 ): PermissionRequestComposerRequest | null {
-  const messages = Object.entries(partsByMessageId)
+  const messages = [...messagePartEntries(partsByMessageId)]
   for (let messageIndex = messages.length - 1; messageIndex >= 0; messageIndex--) {
     const [messageId, parts] = messages[messageIndex]
 
     for (const part of parts) {
-      if (!isToolUIPart(part as UIMessagePart<never, never>)) continue
+      if (!isPendingApprovalPart(part)) continue
 
       const toolPart = part as PermissionToolPart
       const approvalId = toolPart.approval?.id
-      if (toolPart.state !== APPROVAL_REQUESTED || !approvalId) {
-        continue
-      }
-
+      if (!approvalId) continue
       const toolResponse = buildToolResponseFromPart(part)
       if (!toolResponse) continue
 
@@ -75,7 +87,7 @@ export function findNextPendingPermissionRequest(
         toolResponse,
         match: {
           part,
-          state: toolPart.state,
+          state: toolPart.state ?? '',
           toolCallId: toolPart.toolCallId,
           messageId,
           approvalId,

@@ -16,7 +16,7 @@ vi.mock('@application', async () => {
       },
       getToolInventory: services.getToolInventory
     }
-  } as never)
+  })
 })
 const { managedTools } = await import('../runtime')
 const signal = new AbortController().signal

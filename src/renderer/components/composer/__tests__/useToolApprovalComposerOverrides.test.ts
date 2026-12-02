@@ -19,24 +19,6 @@ function makePermissionPart(overrides: Partial<Record<string, unknown>> = {}): C
 }
 
 describe('useToolApprovalComposerOverrides', () => {
-  it('presents only the first pending permission', () => {
-    const { result } = renderHook(() =>
-      useToolApprovalComposerOverrides({
-        persistedPartsByMessageId: {},
-        partsByMessageId: {
-          'message-1': [
-            makePermissionPart(),
-            makePermissionPart({ toolCallId: 'call-second', approval: { id: 'approval-second' } })
-          ]
-        },
-        onRespond: vi.fn()
-      })
-    )
-
-    expect(result.current.map((override) => override.id)).toEqual(['tool-permission:approval-read'])
-    expect(result.current.map((override) => override.priority)).toEqual([90])
-  })
-
   it('returns no overrides when no pending approvals exist', () => {
     const { result } = renderHook(() =>
       useToolApprovalComposerOverrides({

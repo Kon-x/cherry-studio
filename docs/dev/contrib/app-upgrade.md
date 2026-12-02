@@ -1,10 +1,11 @@
 ---
-description: How clients check for updates through the managed release service, with channels and the release history feed
+description: Stable fork updates through GitHub Latest Release, request metadata, differential download fallback, and release history
 sources:
   - src/main/services/AppUpdaterService.ts
   - resources/cherry-studio/release-history.json
   - electron-builder.yml
   - dev-app-update.yml
+  - .github/workflows/build-windows.yml
 ---
 
 # App Update Architecture
@@ -22,7 +23,7 @@ online history, offline fallback, and current release notes agree.
 
 ## Update Feed Configuration
 
-- Packaged builds use the generic GitHub Latest Release URL from `electron-builder.yml`. electron-builder writes this value to the packaged `app-update.yml`.
+- Packaged builds use `https://github.com/Kon-x/cherry-studio/releases/latest/download` from `electron-builder.yml`. electron-builder writes this value to the packaged `app-update.yml`.
 - Development builds set `forceDevUpdateConfig = true`, so electron-updater reads `dev-app-update.yml` from the repository root. The default development feed is `http://127.0.0.1:3378`.
 - Production base URL changes take effect through the build configuration in newly produced application builds. The client does not override the packaged feed URL at runtime.
 
@@ -40,6 +41,7 @@ Before each update check, the client preserves existing updater headers and sets
 | `App-Name` | Application name |
 | `App-Version` | Installed version with a `v` prefix |
 | `OS` | `process.platform` value |
+| `X-Edition` | `global` for the unified fork package |
 | `X-Region` | `cn` for China, otherwise `global` |
 | `User-Agent` | Generated Cherry Studio user agent |
 | `Cache-Control` | `no-cache` |
@@ -48,11 +50,22 @@ The updater requests `latest.yml`; no separate release-channel header is sent.
 
 ## Differential Downloads
 
-NSIS builds generate differential packages and companion `.blockmap` assets. The existing release workflow uploads these assets and mirrors them to GitCode alongside the installers. Global, China edition and development generic feeds use single-range requests (`useMultipleRangeRequest: false`); HTTP 206 support does not imply multipart-range support.
+NSIS builds enable differential packages, and the client enables electron-updater's
+native differential downloader. Where usable base metadata and old/new blockmaps
+are available, electron-updater downloads changed ranges and reconstructs the
+complete installer. Missing blockmaps, missing cached base packages or a failed
+differential attempt fall back to a full download.
 
-The client enables electron-updater's native differential downloader while keeping the existing managed feed, target-version selection and regional mirror routing. Where the platform updater supports differential downloading, it reuses its cached base and fetches changed ranges to reconstruct a complete package. Missing blockmaps, missing base packages or differential download errors fall back to the updater's full download path. Existing installations without usable base metadata may need a full update before benefiting from differential downloads.
+The current fork release workflow publishes the setup installer, portable
+executable, `latest.yml`, release history and checksums. It does not publish
+companion `.blockmap` assets, so those releases rely on full-download fallback.
+The development generic feed uses single-range requests
+(`useMultipleRangeRequest: false`); HTTP 206 support alone does not establish
+multipart-range support.
 
-Both old and new version blockmap URLs must remain available through the existing download routes. Validate redirects and Range responses on GitHub and GitCode before rollout; an installer accepting Range requests alone is insufficient. This change reduces download traffic, not the full extraction/replacement work performed after application exit. It does not change installer identity, data migration or the explicit installation action.
+Differential transfer does not reduce the installer's full extraction and
+replacement work after application exit. It does not change installer identity,
+data migration or the explicit installation action.
 
 ## Check Lifecycle
 

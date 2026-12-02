@@ -156,17 +156,6 @@ describe('Template Key Type Utilities', () => {
     })
   })
 
-  describe('Runtime template key detection', () => {
-    it('should correctly detect template keys', () => {
-      const isTemplate = (key: string) => key.includes('${') && key.includes('}')
-
-      expect(isTemplate('scroll.position.${id}')).toBe(true)
-      expect(isTemplate('entity.cache.${type}_${id}')).toBe(true)
-      expect(isTemplate('app.path.resources')).toBe(false)
-      expect(isTemplate('chat.web_search.searching')).toBe(false)
-    })
-  })
-
   describe('SharedCacheKey', () => {
     it('should include fixed keys', () => {
       const key: SharedCacheKey = 'chat.web_search.active_searches'
@@ -384,7 +373,7 @@ type PersistPrev<K extends Parameters<typeof usePersistCache>[0]> = Parameters<U
 // Representative value types
 type SelectedIds = InferUseCacheValue<'chat.selected_message_ids'> // string[]
 type PersistedTabs = RendererPersistCacheSchema['ui.tab.normal_tabs']
-type GatewayRunning = InferSharedCacheValue<'network.online'> // boolean
+type NetworkOnline = InferSharedCacheValue<'network.online'> // boolean
 type JobProgress = InferSharedCacheValue<'jobs.progress.job-1'> // { progress: number, ... }
 
 describe('readonly updater (static guarantees)', () => {
@@ -392,27 +381,23 @@ describe('readonly updater (static guarantees)', () => {
     it('array value → shallow readonly array', () => {
       expectTypeOf<MemoryPrev<'chat.selected_message_ids'>>().toEqualTypeOf<Readonly<SelectedIds>>()
       expectTypeOf<MemoryPrev<'chat.selected_message_ids'>>().toEqualTypeOf<readonly string[]>()
-      expect(true).toBe(true)
     })
 
     it('object value → shallow readonly object', () => {
       expectTypeOf<SharedPrev<'jobs.progress.job-1'>>().toEqualTypeOf<Readonly<JobProgress>>()
-      expect(true).toBe(true)
     })
 
     it('primitive value → passes through unchanged (not wrapped)', () => {
       // ReadonlyValue<boolean> must stay `boolean`, else `prev => !prev` and
       // `prev => prev + 1` would stop compiling.
-      expectTypeOf<SharedPrev<'network.online'>>().toEqualTypeOf<GatewayRunning>()
+      expectTypeOf<SharedPrev<'network.online'>>().toEqualTypeOf<NetworkOnline>()
       expectTypeOf<SharedPrev<'network.online'>>().toEqualTypeOf<boolean>()
-      expect(true).toBe(true)
     })
 
     it('shallow only — array elements are NOT deep-frozen', () => {
       // Element type stays the mutable value's element (we intentionally avoid a
       // recursive DeepReadonly, which caused filter/map assignability friction).
       expectTypeOf<PersistPrev<'ui.tab.normal_tabs'>[number]>().toEqualTypeOf<PersistedTabs[number]>()
-      expect(true).toBe(true)
     })
   })
 

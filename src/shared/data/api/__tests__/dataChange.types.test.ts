@@ -1,17 +1,3 @@
-/**
- * Type-level tests for the DataApi data change notification protocol.
- *
- * Two irreplaceable jobs:
- * 1. Classification snapshot — `CollectionGetPaths` is DERIVED from GET
- *    response shapes, so "every path is classified" is vacuously true and
- *    cannot be a test. Instead the snapshot pins the exact membership: a
- *    schema change that flips a path's classification (or adds a GET read
- *    model) turns up here as a reviewable diff instead of silently changing
- *    protocol semantics.
- * 2. Illegal-state tripwires — the discriminated union makes four states
- *    unrepresentable; the `@ts-expect-error` cases below are the only proof
- *    that they stay unrepresentable.
- */
 import { describe, expectTypeOf, it } from 'vitest'
 
 import type { DataApiDataChangeEffect, GetMethodApiPaths } from '../types'

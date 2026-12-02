@@ -12,11 +12,17 @@ import { isEqual } from 'es-toolkit/compat'
 import { application } from '@application'
 import { mcpServerTable } from '@data/db/schemas/mcpServer'
 import { loggerService } from '@logger'
+import { Emitter } from '@main/core/lifecycle'
 import { defaultAppHeaders, mergeHeaders } from '@main/utils/http'
 import { DataApiErrorFactory } from '@shared/data/api/errors'
-import type { CreateMcpServerDto, ListMcpServersQuery, UpdateMcpServerDto } from '@shared/data/api/schemas/mcpServers'
+import type {
+  CreateMcpServerDto,
+  InstallMcpServerPresetDto,
+  ListMcpServersQuery,
+  UpdateMcpServerDto
+} from '@shared/data/api/schemas/mcpServers'
+import { FEATURED_MCP_PRESETS, PRESET_MCP_SERVERS } from '@shared/data/presets/mcpServers'
 import type { McpServer } from '@shared/data/types/mcpServer'
-import { BuiltinMcpServerNames } from '@shared/utils/mcp'
 
 import { nullsToUndefined, timestampToISO } from './utils/rowMappers'
 
@@ -37,6 +43,9 @@ function rowToMcpServer(row: typeof mcpServerTable.$inferSelect): McpServer {
 }
 
 export class McpServerService {
+  private readonly _onChanged = new Emitter<string>()
+  readonly onChanged = this._onChanged.event
+
   private get db() {
     return application.get('DbService').getDb()
   }
@@ -131,7 +140,6 @@ export class McpServerService {
    */
   create(dto: CreateMcpServerDto): McpServer {
     this.validateName(dto.name)
-    this.validateQVerisConfiguration({ name: dto.name, env: dto.env, isActive: dto.isActive ?? false })
 
     const { sortOrder, isActive, ...rest } = dto
 
@@ -150,12 +158,44 @@ export class McpServerService {
     return rowToMcpServer(row)
   }
 
+  installPreset({ name, activate }: InstallMcpServerPresetDto): McpServer {
+    const preset = PRESET_MCP_SERVERS.find((item) => item.name === name)
+    if (!preset) throw DataApiErrorFactory.notFound('McpServerPreset', name)
+    if (activate && !FEATURED_MCP_PRESETS.includes(preset)) {
+      throw DataApiErrorFactory.invalidOperation('Install MCP server preset', 'The preset requires manual setup')
+    }
+
+    const row = application.get('DbService').withWriteTx((tx) => {
+      const existing = tx
+        .select()
+        .from(mcpServerTable)
+        .where(and(eq(mcpServerTable.name, preset.name), eq(mcpServerTable.installSource, 'builtin')))
+        .orderBy(asc(mcpServerTable.createdAt), asc(mcpServerTable.id))
+        .get()
+      if (existing) {
+        if (!activate || existing.isActive) return existing
+        return tx
+          .update(mcpServerTable)
+          .set({ isActive: true })
+          .where(eq(mcpServerTable.id, existing.id))
+          .returning()
+          .all()[0]
+      }
+
+      return tx
+        .insert(mcpServerTable)
+        .values({ ...preset, isActive: activate || preset.isActive })
+        .returning()
+        .all()[0]
+    })
+    return rowToMcpServer(row)
+  }
+
   createMany(dtos: CreateMcpServerDto[]): McpServer[] {
     const created = application.get('DbService').withWriteTx((tx) => {
       const names = new Set<string>()
       for (const dto of dtos) {
         this.validateName(dto.name)
-        this.validateQVerisConfiguration({ name: dto.name, env: dto.env, isActive: dto.isActive ?? false })
         if (names.has(dto.name)) {
           throw DataApiErrorFactory.conflict(`MCP server '${dto.name}' already exists`, 'McpServer')
         }
@@ -200,12 +240,7 @@ export class McpServerService {
       }
 
       const existing = rowToMcpServer(existingRow)
-      const name = dto.name ?? existing.name
-      const env = dto.env ?? existing.env
-      const isActive = dto.isActive ?? existing.isActive
-
-      this.validateName(name)
-      this.validateQVerisConfiguration({ name, env, isActive })
+      this.validateName(dto.name ?? existing.name)
 
       const updates = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) as Partial<
         typeof mcpServerTable.$inferInsert
@@ -214,6 +249,7 @@ export class McpServerService {
       return rowToMcpServer(row)
     })
 
+    this._onChanged.fire(id)
     logger.info('Updated MCP server', { id, changes: Object.keys(dto) })
 
     return result
@@ -232,21 +268,14 @@ export class McpServerService {
     return byName ? rowToMcpServer(byName) : undefined
   }
 
-  /**
-   * Delete an MCP server and cascade-remove its associations from all agents.
-   * Junction table rows are explicitly removed first so we can identify affected
-   * agents for event emission; FK ON DELETE CASCADE is a safety net.
-   */
+  /** Delete an MCP server and its foreign-key associations. */
   delete(id: string): void {
     this.getById(id)
     application.get('DbService').withWriteTx((tx) => {
       tx.delete(mcpServerTable).where(eq(mcpServerTable.id, id)).run()
     })
 
-    // The delete has already committed. `emitAgentUpdatedForIds` runs a
-    // best-effort post-commit refresh (fresh reads) whose failure must NOT
-    // reject delete() — the server row is already gone. Log the un-refreshed
-    // agents so warm sessions can be reconciled, then swallow.
+    this._onChanged.fire(id)
     logger.info('Deleted MCP server', { id })
   }
 
@@ -266,12 +295,6 @@ export class McpServerService {
   private validateName(name: string): void {
     if (!name?.trim()) {
       throw DataApiErrorFactory.validation({ name: ['Name is required'] })
-    }
-  }
-
-  private validateQVerisConfiguration(server: Pick<McpServer, 'name' | 'env' | 'isActive'>): void {
-    if (server.name === BuiltinMcpServerNames.qveris && server.isActive && !server.env?.QVERIS_API_KEY?.trim()) {
-      throw DataApiErrorFactory.validation({ env: ['QVERIS_API_KEY is required when QVeris is enabled'] })
     }
   }
 }

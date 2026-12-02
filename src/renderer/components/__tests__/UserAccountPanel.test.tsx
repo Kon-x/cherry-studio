@@ -286,10 +286,7 @@ describe('UserAccountPanel', () => {
     expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: /去订阅/ }))
 
-    expect(request).toHaveBeenCalledWith(
-      'cherry_cloud.subscription.start',
-      expect.objectContaining({ source: 'account_panel', flowId: expect.any(String) })
-    )
+    expect(request).toHaveBeenCalledWith('cherry_cloud.subscription.start', undefined)
     expect(request.mock.calls.some(([route]) => route === 'cherry_cloud.account.refresh')).toBe(false)
   })
 
@@ -319,10 +316,7 @@ describe('UserAccountPanel', () => {
 
     await user.click(await screen.findByRole('button', { name: /去订阅/ }))
 
-    expect(request).toHaveBeenCalledWith(
-      'cherry_cloud.subscription.start',
-      expect.objectContaining({ source: 'account_panel', flowId: expect.any(String) })
-    )
+    expect(request).toHaveBeenCalledWith('cherry_cloud.subscription.start', undefined)
   })
 
   it('shows the plan below the nickname and opens in-app usage with the remaining quota', async () => {
@@ -427,7 +421,6 @@ describe('UserAccountPanel', () => {
 
     expect(await screen.findByRole('button', { name: /重试/ })).toBeEnabled()
     expect(screen.queryByText('去订阅')).not.toBeInTheDocument()
-    expect(request.mock.calls.some(([route]) => route === 'cherry_cloud.analytics.track')).toBe(false)
     await userEvent.click(screen.getByRole('button', { name: /重试/ }))
     expect(await screen.findByRole('button', { name: /去订阅/ })).toBeInTheDocument()
     expect(request.mock.calls.some(([route]) => route === 'cherry_cloud.account.refresh')).toBe(true)

@@ -7,7 +7,9 @@ const mocks = vi.hoisted(() => ({
   setActiveTab: vi.fn(),
   updateTab: vi.fn(),
   attachTab: vi.fn(),
-  tabs: [] as Array<{ id: string; type: 'route' | 'miniapp'; url: string; title: string }>,
+  closeTabs: vi.fn(),
+  activeTabId: 'legacy',
+  tabs: [] as Array<{ id: string; type: 'route'; url: string; title: string }>,
   initData: null as
     | { kind: 'navigation'; to: string; requestId: number }
     | { kind: 'tab-attach'; tab: { id: string }; requestId: number }
@@ -39,7 +41,9 @@ vi.mock('../useTabs', () => ({
     openTab: mocks.openTab,
     setActiveTab: mocks.setActiveTab,
     updateTab: mocks.updateTab,
-    attachTab: mocks.attachTab
+    attachTab: mocks.attachTab,
+    closeTabs: mocks.closeTabs,
+    activeTabId: mocks.activeTabId
   })
 }))
 
@@ -56,6 +60,7 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   mocks.tabs = []
+  mocks.activeTabId = 'legacy'
   mocks.initData = null
   mocks.ipcListeners.clear()
 })
@@ -177,10 +182,10 @@ describe('useMainWindowNavigation', () => {
   })
 
   it('opens a regular tab for non-settings navigation init data', () => {
-    mocks.initData = { kind: 'navigation', to: '/agents', requestId: 1 }
+    mocks.initData = { kind: 'navigation', to: '/app/chat', requestId: 1 }
     render(<MainWindowNavigationHarness />)
 
-    expect(mocks.openTab).toHaveBeenCalledWith('/agents')
+    expect(mocks.openTab).toHaveBeenCalledWith('/app/chat')
   })
 
   it('re-attaches a tab from tab-attach init data and acknowledges it', () => {
@@ -264,11 +269,11 @@ describe('useMainWindowNavigation', () => {
     window.dispatchEvent(
       new CustomEvent(OPEN_MAIN_ROUTE_EVENT, {
         cancelable: true,
-        detail: { path: '/agents' }
+        detail: { path: '/app/chat' }
       })
     )
 
-    expect(mocks.openTab).toHaveBeenCalledWith('/agents')
+    expect(mocks.openTab).toHaveBeenCalledWith('/app/chat')
   })
 
   it('removes the main-route event bridge on unmount', () => {
@@ -277,7 +282,7 @@ describe('useMainWindowNavigation', () => {
 
     const event = new CustomEvent(OPEN_MAIN_ROUTE_EVENT, {
       cancelable: true,
-      detail: { path: '/agents' }
+      detail: { path: '/app/chat' }
     })
     window.dispatchEvent(event)
 

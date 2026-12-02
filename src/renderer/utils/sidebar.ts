@@ -139,7 +139,8 @@ export const SIDEBAR_SHORTCUT_PROVIDER_IDS = {
   TOPIC: 'core.topic',
   AGENT_SESSION: 'core.agent-session',
   FILE_ENTRY: 'core.file-entry',
-  CODE_CLI: 'core.code-cli'
+  CODE_CLI: 'core.code-cli',
+  LOCAL_AGENT: 'core.local-agent'
 } as const
 
 const RETIRED_SIDEBAR_SHORTCUT_PROVIDER_IDS = new Set([
@@ -149,7 +150,8 @@ const RETIRED_SIDEBAR_SHORTCUT_PROVIDER_IDS = new Set([
   'core.agent',
   'core.agent-session',
   'core.mini-app',
-  'core.code-cli'
+  'core.code-cli',
+  'core.local-agent'
 ])
 
 export function createSidebarShortcutTarget(

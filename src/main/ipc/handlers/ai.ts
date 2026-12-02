@@ -1,24 +1,18 @@
 import { randomUUID } from 'node:crypto'
 
-import { isToolUIPart } from 'ai'
-
 import { application } from '@application'
-import { fileEntryService } from '@data/services/FileEntryService'
-import { messageService } from '@data/services/MessageService'
-import { loggerService } from '@logger'
-import { inflateEntities, isToolOutputBlobEntry, reconstructOutput } from '@main/ai/contextBuild/toolOutputStore'
-import { AiStreamAdmissionError, type MainDispatchRequest } from '@main/ai/streamManager'
+import { temporaryChatService } from '@data/services/TemporaryChatService'
+import { readToolResult } from '@main/ai/messages/toolResultRead'
+import { generateProfileStarters } from '@main/ai/profileStarters'
+import { AiStreamAdmissionError, type MainDispatchRequest, persistentChatContextProvider } from '@main/ai/streamManager'
 import type { MessageProjectionUpdate } from '@shared/ai/messageProjection'
-import type { AiToolResultResponse, PersistedToolOutput, PersistedToolOutputBlobRef } from '@shared/ai/transport'
-import { blobRefsOf, isPersistedToolOutput } from '@shared/ai/transport'
+import { ErrorCode, isDataApiError } from '@shared/data/api/errors'
 import { aiErrorCodes } from '@shared/ipc/errors/ai'
 import { IpcError } from '@shared/ipc/errors/IpcError'
 import type { aiRequestSchemas } from '@shared/ipc/schemas/ai'
 import type { IpcHandlersFor, WindowId } from '@shared/ipc/types'
 
 import { exposeAiError } from './exposeAiError'
-
-const logger = loggerService.withContext('ipc/ai')
 
 async function exposeAiStreamAdmission<T>(op: () => Promise<T>): Promise<T> {
   try {
@@ -42,61 +36,23 @@ function senderWebContents(senderId: WindowId | null): Electron.WebContents | un
   return application.get('WindowManager').getWindow(senderId)?.webContents
 }
 
-/** The persisted half of `ai.tool.get_result` — matches the same shape projection replaces. */
-async function findPersistedToolOutput(
-  topicId: string,
-  messageId: string,
-  toolCallId: string
-): Promise<AiToolResultResponse> {
-  try {
-    const parts = messageService.getById(messageId).data.parts
-    for (const part of parts ?? []) {
-      if (!isToolUIPart(part) || part.state !== 'output-available') continue
-      if (part.toolCallId !== toolCallId) continue
-      if (isPersistedToolOutput(part.output)) {
-        return { found: true, output: await resolvePersistedToolOutput(part.output) }
-      }
-      return { found: true, output: part.output }
-    }
-  } catch (e) {
-    logger.warn('ai.tool.get_result persisted lookup failed', { topicId, messageId, toolCallId, err: e })
-  }
-  return { found: false }
-}
-
-/**
- * Rebuild a `$persistedToolOutput` envelope into the original output by
- * reading the blobs back from FileManager. When an entry is gone (manual DB
- * surgery, restore of an older backup) or is not a blob the tool-output store
- * wrote (a forged / colliding envelope in arbitrary tool output — the
- * ownership gate against reading unrelated entries), that blob degrades to
- * its stored excerpt with an explanatory note rather than `found: false` —
- * the renderer treats a miss as a permanent error, and the excerpt is still
- * real content.
- */
-async function resolvePersistedToolOutput(output: PersistedToolOutput): Promise<unknown> {
-  const ref = output.$persistedToolOutput
-  const readBlob = async (blob: PersistedToolOutputBlobRef): Promise<string> => {
-    try {
-      const entry = fileEntryService.findById(blob.fileEntryId)
-      if (!entry || !isToolOutputBlobEntry(entry)) throw new Error('entry is not a persisted tool-output blob')
-      const { content } = await application.get('FileManager').read(blob.fileEntryId, { encoding: 'text' })
-      return content
-    } catch (e) {
-      logger.warn('persisted tool output unavailable, serving excerpt', { fileEntryId: blob.fileEntryId, err: e })
-      return `${blob.head}\n\n[persisted output no longer available — showing excerpt of ${blob.totalChars} chars]\n\n${blob.tail}`
-    }
-  }
-  if (ref.shape === 'entities') {
-    const texts = Object.fromEntries(
-      await Promise.all(ref.blobRefs.map(async (blob) => [blob.key, await readBlob(blob)] as const))
-    )
-    return inflateEntities(ref, texts)
-  }
-  return reconstructOutput(ref, await readBlob(blobRefsOf(ref)[0]))
-}
-
 export const aiHandlers: IpcHandlersFor<typeof aiRequestSchemas> = {
+  'ai.temporary_topic.create': async (dto) => temporaryChatService.createTopic(dto),
+  'ai.temporary_topic.delete': async ({ id }) => {
+    temporaryChatService.deleteTopic(id)
+  },
+  'ai.temporary_topic.persist': async ({ id }) => {
+    temporaryChatService.persist(id)
+  },
+  'ai.topic.estimate_context': async ({ topicId, anchorId, modelId, fillsAnchor }) => {
+    if (temporaryChatService.hasTopic(topicId)) return null
+    try {
+      return await persistentChatContextProvider.estimateContextPreview(topicId, anchorId, modelId, fillsAnchor)
+    } catch (error) {
+      if (isDataApiError(error) && error.code === ErrorCode.NOT_FOUND) return null
+      throw error
+    }
+  },
   'ai.projection.attach': ({ target, subscriptionId }, { senderId }) => {
     const sender = senderWebContents(senderId)
     if (!sender || senderId === null) throw new Error('Projection subscription requires a window')
@@ -110,14 +66,23 @@ export const aiHandlers: IpcHandlersFor<typeof aiRequestSchemas> = {
   },
   // ── One-shot model calls — AiService owns the provider clients. ──
   // A renderer one-shot call has no topic; it is its own conversation.
-  'ai.text.generate': ({ requestId, ...request }) => {
+  'ai.text.generate': ({ requestId, streamDeltas, ...request }, { senderId }) => {
     const generate = { ...request, conversation: { id: `one-shot:${randomUUID()}` } }
-    return exposeAiError('ai.text.generate', () =>
-      requestId
+    return exposeAiError('ai.text.generate', () => {
+      if (requestId && streamDeltas && senderId) {
+        return application
+          .get('AiService')
+          .runTextStreamRequest(requestId, generate, (delta) =>
+            application.get('IpcApiService').send(senderId, 'ai.text.delta', { requestId, delta })
+          )
+      }
+      return requestId
         ? application.get('AiService').runTextRequest(requestId, generate)
         : application.get('AiService').generateText(generate)
-    )
+    })
   },
+  'ai.profile_starters.generate': (input) =>
+    exposeAiError('ai.profile_starters.generate', () => generateProfileStarters(input)),
   'ai.text.abort': async ({ requestId }) => {
     application.get('AiService').abortRequest(requestId)
   },
@@ -158,12 +123,7 @@ export const aiHandlers: IpcHandlersFor<typeof aiRequestSchemas> = {
   },
 
   // ── Tool calls — deferred output lookup + approval decisions. ──
-  'ai.tool.get_result': async ({ topicId, messageId, toolCallId }) => {
-    // Active stream first: it is the only source holding the value before the message persists.
-    const live = application.get('AiStreamManager').getDeferredToolOutput(topicId, toolCallId)
-    if (live.found) return live
-    return findPersistedToolOutput(topicId, messageId, toolCallId)
-  },
+  'ai.tool.get_result': readToolResult,
   // The continuation dispatch streams to the caller window, so it needs that window's WebContents.
   'ai.tool.respond_approval': (payload, { senderId }) =>
     application.get('AiService').respondToolApproval(payload, senderWebContents(senderId))

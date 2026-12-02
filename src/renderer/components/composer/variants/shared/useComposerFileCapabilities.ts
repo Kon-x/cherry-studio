@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 
-import { isAudioModel, isAudioModels, isVideoModel, isVideoModels } from '@renderer/utils/model'
 import type { Model } from '@shared/data/types/model'
 import { audioExts, documentExts, imageExts, textExts, videoExts } from '@shared/utils/file'
+import { isAudioModel, isVideoModel } from '@shared/utils/model'
 
 export interface ComposerFileCapabilities {
   canAddImageFile: boolean
@@ -18,12 +18,11 @@ interface ComposerFileCapabilitiesArgs {
 }
 
 // audio/video are the only modalities the chat surface still gates on (images always work
-// via the OCR fallback, documents/text always extract). Each maps to the predicate pair
-// that probes whether the active model set supports it (single model vs. every mentioned).
+// via the OCR fallback, documents/text always extract).
 const MEDIA_INPUT_PREDICATES = {
-  audio: [isAudioModel, isAudioModels],
-  video: [isVideoModel, isVideoModels]
-} as const satisfies Record<string, readonly [(model: Model) => boolean, (models: Model[]) => boolean]>
+  audio: isAudioModel,
+  video: isVideoModel
+} as const satisfies Record<string, (model: Model) => boolean>
 
 /** Images and text can use extraction; audio/video require support from every active model. */
 export function useComposerFileCapabilities({
@@ -31,8 +30,8 @@ export function useComposerFileCapabilities({
   fallbackModel
 }: ComposerFileCapabilitiesArgs): ComposerFileCapabilities {
   return useMemo(() => {
-    const supports = ([single, plural]: (typeof MEDIA_INPUT_PREDICATES)[keyof typeof MEDIA_INPUT_PREDICATES]) =>
-      models.length > 0 ? plural(models) : fallbackModel ? single(fallbackModel) : false
+    const supports = (predicate: (model: Model) => boolean) =>
+      models.length > 0 ? models.every(predicate) : fallbackModel ? predicate(fallbackModel) : false
     const audio = supports(MEDIA_INPUT_PREDICATES.audio)
     const video = supports(MEDIA_INPUT_PREDICATES.video)
     return {

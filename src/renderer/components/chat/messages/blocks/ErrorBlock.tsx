@@ -1,16 +1,22 @@
 import { AlertTriangle, ChevronRight, X } from 'lucide-react'
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
 import { Button } from '@cherrystudio/ui'
 import { cn } from '@cherrystudio/ui/lib/utils'
+import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
 import { useTimer } from '@renderer/hooks/useTimer'
 import { getHttpMessageLabelKey, getProviderLabelKey } from '@renderer/i18n/label'
 import type { SerializedError } from '@renderer/types/error'
 import { getCherryCloudErrorPresentation } from '@renderer/utils/cherryCloudErrorPresentation'
 import { formatErrorMessageWithPrefix, providerErrorText } from '@renderer/utils/error'
-import { classifyError, getLocalModelResolutionFailure } from '@renderer/utils/errorClassifier'
+import {
+  classifyError,
+  type ErrorCategory,
+  getLocalModelResolutionFailure,
+  getProviderAuthenticationFailure
+} from '@renderer/utils/errorClassifier'
 
 import { useMessageListActions } from '../MessageListProvider'
 import type { MessageListItem } from '../types'
@@ -31,9 +37,11 @@ const ErrorBlock: React.FC<Props> = ({ partId, error, message }) => {
   return <MessageErrorInfo partId={partId} error={error} message={message} />
 }
 
-const ErrorMessage: React.FC<{ error: Props['error'] }> = ({ error }) => {
+const ErrorMessage: React.FC<{ error: Props['error']; category: ErrorCategory }> = ({ error, category }) => {
   const { t, i18n } = useTranslation()
   const { navigateToRoute } = useMessageListActions()
+
+  if (getProviderAuthenticationFailure(error)) return null
 
   const i18nKey = error && 'i18nKey' in error ? `error.${(error as Record<string, unknown>).i18nKey}` : ''
   const errorKey = `error.${error?.message}`
@@ -96,7 +104,11 @@ const ErrorMessage: React.FC<{ error: Props['error'] }> = ({ error }) => {
   // resolution message adds no useful recovery detail.
   if (localModelFailure) return null
 
-  if (typeof errorStatus === 'number' && HTTP_ERROR_CODES.includes(errorStatus)) {
+  if (
+    typeof errorStatus === 'number' &&
+    HTTP_ERROR_CODES.includes(errorStatus) &&
+    !(errorStatus === 429 && category === 'quota')
+  ) {
     return (
       <span>
         {t(getHttpMessageLabelKey(errorStatus.toString()))} {providerErrorText(error)}
@@ -116,7 +128,10 @@ const MessageErrorInfo: React.FC<{
     useMessageListActions()
   const { setTimeoutTimer } = useTimer()
   const { t, i18n } = useTranslation()
-  const [aiSummary, setAiSummary] = useState<string>('')
+  const [dataCollectionEnabled] = usePreference('app.privacy.data_collection.enabled')
+  const [aiSummary, setAiSummary] = useState('')
+  const [diagnosisError, setDiagnosisError] = useState('')
+  const [isDiagnosing, setIsDiagnosing] = useState(false)
 
   const errorMessage = error?.message ?? undefined
   const errorProviderId = (error as Record<string, unknown> | undefined)?.providerId as string | undefined
@@ -124,7 +139,8 @@ const MessageErrorInfo: React.FC<{
   const appOwnedErrorKey = typeof errorI18nKey === 'string' ? `error.${errorI18nKey}` : ''
   const hasAppOwnedI18nKey = typeof errorI18nKey === 'string' && i18n.exists(`error.${errorI18nKey}`)
 
-  const providerId = getMessageListItemModel(message)?.provider ?? errorProviderId
+  const authentication = getProviderAuthenticationFailure(error)
+  const providerId = authentication?.providerId ?? getMessageListItemModel(message)?.provider ?? errorProviderId
   const classification = useMemo(() => classifyError(error, providerId), [error, providerId])
   const localModelFailure = useMemo(() => getLocalModelResolutionFailure(error), [error])
   const cloudPresentation = getCherryCloudErrorPresentation(error, providerId, classification.category)
@@ -136,10 +152,11 @@ const MessageErrorInfo: React.FC<{
   // interpolate <provider> still go through the classification branch: plain `t()`
   // would render the raw tags, and the provider branch needs the <Trans> link form.
   const localizedErrorMessage = useMemo(() => {
-    if (cherryCloudQuotaRejection) return t('models.detail.quota_exhausted')
+    if (cherryCloudQuotaRejection) return t('models.detail.quota_insufficient_for_request')
     if (hasAppOwnedI18nKey && !providerId) return t(appOwnedErrorKey)
     if (localModelFailure) {
       const { providerId: failedProviderId, modelId } = localModelFailure
+      if (!modelId && failedProviderId) return t('error.diagnosis.provider_unavailable', { provider: failedProviderId })
       if (!modelId) return t('chat.model_required')
       return t('error.diagnosis.model_unavailable', {
         model: failedProviderId ? `${failedProviderId}/${modelId}` : modelId
@@ -156,28 +173,31 @@ const MessageErrorInfo: React.FC<{
     t
   ])
 
-  useEffect(() => {
-    if (hasAppOwnedI18nKey || classification.category !== 'unknown' || !errorMessage || !error || !diagnoseMessageError)
-      return
-    let cancelled = false
-    diagnoseMessageError({
-      message,
-      partId,
-      error,
-      language: i18n.language
-    })
-      .then((result) => {
-        const summary = typeof result === 'string' ? result : (result?.summary ?? '')
-        if (!cancelled && summary) setAiSummary(summary)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
+  const canDiagnose =
+    dataCollectionEnabled &&
+    !hasAppOwnedI18nKey &&
+    classification.category === 'unknown' &&
+    !!errorMessage &&
+    !!diagnoseMessageError
+
+  const onDiagnose = async (event: React.MouseEvent) => {
+    event.stopPropagation()
+    if (!canDiagnose || !error || !diagnoseMessageError || isDiagnosing) return
+
+    setIsDiagnosing(true)
+    setAiSummary('')
+    setDiagnosisError('')
+    try {
+      const result = await diagnoseMessageError({ message, partId, error, language: i18n.language })
+      setAiSummary(typeof result === 'string' ? result : (result?.summary ?? ''))
+    } catch (diagnosisFailure) {
+      setDiagnosisError(
+        diagnosisFailure instanceof Error ? diagnosisFailure.message : t('error.diagnosis.free_model_unavailable')
+      )
+    } finally {
+      setIsDiagnosing(false)
     }
-    // Intentionally exclude `error` from deps — its identity changes per render
-    // but the action input's scalar message/language fields are both stable.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [classification.category, diagnoseMessageError, errorMessage, hasAppOwnedI18nKey, i18n.language, message, partId])
+  }
 
   const onRemoveErrorPart = useCallback(
     (e: React.MouseEvent) => {
@@ -229,7 +249,7 @@ const MessageErrorInfo: React.FC<{
       {canRemoveErrorPart && (
         <button
           type="button"
-          className="absolute top-2 right-2 flex h-5.5 w-5.5 cursor-pointer items-center justify-center rounded border-none bg-transparent text-muted-foreground opacity-0 transition-all duration-150"
+          className="absolute top-2 right-2 flex h-5.5 w-5.5 cursor-pointer items-center justify-center rounded border-none bg-transparent text-muted-foreground opacity-0 transition-all duration-150 group-hover:opacity-100 hover:bg-error/12 hover:text-error"
           onClick={onRemoveErrorPart}
           aria-label="close"
           title={t('common.close')}>
@@ -242,18 +262,31 @@ const MessageErrorInfo: React.FC<{
         <div className="flex shrink-0 items-center justify-center text-error">
           <AlertTriangle size={15} className="lucide-custom" />
         </div>
-        <div className="pr-5 font-medium text-[13px] leading-[1.4]">{aiSummary || localizedErrorMessage}</div>
+        <div className="pr-5 font-medium text-[13px] leading-[1.4]">
+          {(canDiagnose && aiSummary) || localizedErrorMessage}
+        </div>
       </div>
 
       {/* Description */}
       <div
         className="ml-5.75 line-clamp-3 text-xs leading-normal [overflow-wrap:anywhere] [&_a]:text-link"
         style={{ color: ERROR_DESCRIPTION_COLOR }}>
-        {cherryCloudQuotaText || <ErrorMessage error={error} />}
+        {cherryCloudQuotaText || <ErrorMessage error={error} category={classification.category} />}
       </div>
 
+      {canDiagnose && diagnosisError && (
+        <p role="status" className="mt-2 ml-5.75 text-xs text-muted-foreground">
+          {diagnosisError}
+        </p>
+      )}
+
       {/* Footer */}
-      <div className="mt-2.5 ml-5.75 flex items-center gap-2">
+      <div className="mt-2.5 ml-5.75 flex flex-wrap items-center gap-2">
+        {canDiagnose && (
+          <Button size="sm" type="button" variant="outline" disabled={isDiagnosing} onClick={onDiagnose}>
+            {t(isDiagnosing ? 'error.diagnosis.ai_loading' : 'error.diagnosis.ai_button')}
+          </Button>
+        )}
         {canNavigate && (
           <Button
             size="sm"

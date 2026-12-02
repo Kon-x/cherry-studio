@@ -3,71 +3,84 @@ description: Main-as-writer tool approval through ai.tool.respond_approval, appr
 sources:
   - src/main/ai/AiService.ts
   - src/main/ipc/handlers/ai.ts
-  - src/renderer/hooks/useToolApprovalBridge.ts
+  - src/main/data/services/MessageService.ts
+  - src/main/ai/tools/adapters/aiSdk/mcp/mcpTools.ts
+  - src/main/ai/tools/adapters/aiSdk/meta/toolInvoke.ts
+  - src/renderer/pages/home/hooks/useToolApprovalBridge.ts
   - src/renderer/components/chat/messages/tools/hooks/useToolApproval.ts
+  - src/main/ai/mcp/McpRuntimeService.ts
+  - src/main/ai/mcp/mcpRequestOptions.ts
+  - src/main/ai/mcp/connections/ClientMcpConnection.ts
+  - src/main/ai/mcp/connections/ExternalMcpConnection.ts
+  - src/shared/ipc/schemas/ai.ts
 ---
 
 # Tool Approval
 
 ## Model
 
-Main is the single writer of approval state. The renderer surfaces an
-`approval-requested` ToolUIPart, takes the user's decision, and posts it
-to Main. Main applies the decision to the DB-authoritative anchor parts,
-persists, and resumes the stream.
+Main is the single writer of approval state. An AI SDK tool that requires
+approval produces an `approval-requested` tool part. The renderer displays the
+part and sends the user's decision to Main. Main applies that decision to the
+persisted message and resumes through the ordinary chat executor.
+
+MCP tools listed in a server's `disabledAutoApproveTools` require approval.
+Explicitly disabled tools remain unavailable. Approval-requiring tools stay
+directly exposed so the SDK's approval gate can run; deferred invocation also
+checks approval instead of bypassing it.
 
 ## End-to-end flow
 
-1. **Tool needs approval** — at `execute` time, the wrapper checks
-   `tool.needsApproval` and the assistant's auto-approve policy. If
-   approval is required, the wrapper writes an `approval-requested` part
-   and pauses the stream on that approval part.
+1. The SDK emits a tool-approval request and the current pass pauses. The
+   stream manager records the pending tool-call ID and publishes
+   `awaiting-approval` through `topic.stream.statuses.<topicId>`.
+2. `useToolApprovalBridge` sends `ai.tool.respond_approval` with `approvalId`,
+   `approved`, `topicId`, `anchorId`, and optional `reason` or `updatedInput`.
+3. `AiService.respondToolApproval` rejects missing anchor context and decisions
+   received while that topic still has a live stream. This prevents a resumed
+   tool turn from being swallowed by the live-chat injection path.
+4. `MessageService.applyToolApprovalDecisions` applies decisions atomically to
+   the stored anchor. Concurrent answers to different tools cannot overwrite
+   one another. A deleted anchor is rejected; an already-settled decision
+   returns successfully without starting another continuation.
+5. If another tool on the row still needs approval, Main waits for its decision.
+   Once all decisions are present, a managed caller window is required to
+   dispatch `continue-conversation`. The dispatch lock also rejects a race with
+   a newly started turn.
+6. The continuation broadcasts `pending`, executes approved tools and resumes
+   model generation. Denied tools retain their denied outcome. Approval does
+   not guarantee successful execution.
 
-2. **Stream pauses** — `AiStreamManager` transitions the topic to
-   `awaiting-approval`. The `topic.stream.statuses.<topicId>` shared-cache
-   entry carries the status; every renderer window reading that key sees
-   the pause atomically.
-
-3. **User decides** — the approval card renders from the part. On click,
-   `useToolApprovalBridge` (`src/renderer/hooks/useToolApprovalBridge.ts`)
-   calls `ipcApi.request('ai.tool.respond_approval', ...)` with `approvalId`,
-   `approved`, optional `reason` / `updatedInput`, `topicId`, `anchorId`.
-
-4. **Main applies** — the IpcApi handler delegates to `AiService.respondToolApproval`.
-   It requires `topicId` and `anchorId`, waits for terminal persistence, and applies the decision
-   to the DB-authoritative anchor with `MessageService.applyToolApprovalDecisions`. Duplicate
-   decisions do not start another continuation. Once every approval on the row is decided,
-   Main dispatches `continue-conversation` through the ordinary chat executor.
-
-5. **Awaiting-approval clears** — the moment the continue stream
-   broadcasts `pending`, the shared-cache entry flips back. Every window
-   sees the approval card disappear in the same tick.
+The card can appear from the live overlay before terminal persistence finishes.
+The renderer never PATCHes message parts to answer it. Rejected responses reset
+its optimistic submitting state and surface an error, allowing another attempt.
 
 ## Persistent decisions
 
-`useToolApproval`
-(`src/renderer/components/chat/messages/tools/hooks/useToolApproval.ts`)
-exposes an `autoApprove` action **only for MCP tools** — when an `mcpTool`
-descriptor is passed. It persists the opt-out by PATCHing the server's
-`disabledAutoApproveTools`, so the MCP settings page reflects it and
-subsequent calls of that tool skip the approval card.
+`useToolApproval` exposes `autoApprove` only when an MCP descriptor is present.
+It approves the current call and removes that tool from the server's
+`disabledAutoApproveTools` through DataApi. MCP settings show the saved change,
+and later calls skip the approval card. A failure to save the preference is
+logged separately from the current approval response.
 
-## Why this design
+## MCP execution and failures
 
-- **No renderer writes** — the renderer cannot PATCH approval state. If
-  it did, it would race Main's authoritative re-read and cause the
-  approval card to reappear on every click.
-- **Cross-window consistency** — the shared-cache `awaiting-approval`
-  status is the single source of truth for "this topic is paused".
-- **Overlay/persist gap** — the renderer sometimes sees the
-  `approval-requested` part via overlay before it lands in the DB row.
-  Writing unconditionally would clobber the (concurrent) Main-side
-  persistence; the conditional write + continue-dispatch covers that case.
+`McpRuntimeService` returns MCP `isError` results and propagates thrown failures;
+it does not add a tool-execution retry loop. This does not mean one approval
+always causes exactly one protocol request. The MCP client can refresh tool
+metadata and retry a `HeaderMismatch`, and its `input_required` handling can
+continue the same call with server-requested input. Transport authentication
+can also resend a request rejected before acceptance after credentials refresh.
 
-## Where to read more
+Per-server timeout policy is read for each call. The default is 60 seconds;
+a truthy `timeout` overrides it in seconds, so zero retains the default.
+`longRunning` resets the timer on progress with a ten-minute total cap.
+Connection establishment has its own timeout and retry gate. An approval
+therefore authorizes the tool call through its normal protocol lifecycle,
+including client-managed continuations, rather than a fixed number of HTTP
+requests.
 
-- IpcApi route: `src/main/ipc/handlers/ai.ts` (`ai.tool.respond_approval`)
-- Main decision owner: `src/main/ai/AiService.ts` (`respondToolApproval`)
-- Renderer bridge: `src/renderer/hooks/useToolApprovalBridge.ts`
-- Persistent decisions: `src/renderer/components/chat/messages/tools/hooks/useToolApproval.ts`
-- Status broadcast: [Stream Manager](./stream-manager.md)
+## Related references
+
+- [Stream Manager](./stream-manager.md) — pause state, persistence ordering and continuation admission.
+- [IPC Transport](./ipc-transport.md) — command and observation boundaries.

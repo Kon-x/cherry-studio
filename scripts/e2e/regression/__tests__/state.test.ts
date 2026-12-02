@@ -3,7 +3,8 @@ import type * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { completeE2eCase, createRun, finalizeRun, getRunVerdict, readRun, writeRun } from '../state'
+import * as regressionCases from '../cases'
+import { completeE2eCase, createRun, finalizeRun, getRunVerdict, readRun, recordSelection, writeRun } from '../state'
 import type { RegressionRun } from '../types'
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -11,10 +12,13 @@ vi.mock('node:fs', async (importOriginal) => {
   return { ...actual, renameSync: vi.fn(actual.renameSync) }
 })
 
+afterEach(() => vi.restoreAllMocks())
+
 describe('Playwright run state', () => {
   it('initializes every phase selected by a module task without selecting unrelated cases', () => {
     const run = createRun({
       appVersion: 'development',
+      mockVersion: '1.46.0',
       commitSha: 'sha',
       mode: 'branch',
       platform: 'macos',
@@ -40,7 +44,8 @@ describe('Playwright run state', () => {
           ref: 'main',
           runner: 'macos-latest',
           task: 'code-cli-permissions',
-          providerMode: 'real'
+          providerMode: 'mock',
+          mockVersion: '1.46.0'
         },
         startedAt: '2026-10-01T00:00:00.000Z',
         capabilities: {},
@@ -48,11 +53,12 @@ describe('Playwright run state', () => {
         phases: { codeTools: { status: 'passed', errors: [] } }
       })
     ) as RegressionRun
-    expect(getRunVerdict(historical)).toBe('development_pass')
+    expect(getRunVerdict(historical)).toBe('mock_pass')
   })
   it('accepts English summaries but rejects empty results', () => {
     const run = createRun({
       appVersion: '2.0.8',
+      mockVersion: '1.46.0',
       commitSha: 'sha',
       mode: 'tag',
       platform: 'macos',
@@ -69,6 +75,7 @@ describe('Playwright run state', () => {
   it('records Playwright results and artifacts without the legacy evidence contract', () => {
     const run = createRun({
       appVersion: 'development',
+      mockVersion: '1.46.0',
       commitSha: 'sha',
       mode: 'branch',
       platform: 'macos',
@@ -90,6 +97,7 @@ describe('Playwright run state', () => {
     const run = finalizeRun(
       createRun({
         appVersion: 'development',
+        mockVersion: '1.46.0',
         commitSha: 'sha',
         mode: 'branch',
         platform: 'macos',
@@ -100,13 +108,17 @@ describe('Playwright run state', () => {
     )
 
     expect(run.cases['S-01'].status).toBe('blocked')
-    expect(run.cases['M-01'].status).toBe('blocked')
-    expect(getRunVerdict(run)).toBe('development_blocked')
+    expect(run.cases['N-01'].status).toBe('blocked')
+    expect(getRunVerdict(run)).toBe('mock_blocked')
   })
 
   it('marks platform-scoped cases as not applicable instead of failing a Windows run', () => {
+    vi.spyOn(regressionCases, 'supportsPlatform').mockImplementation(
+      (id, platform) => id !== 'N-01' || platform !== 'windows'
+    )
     const run = createRun({
       appVersion: 'development',
+      mockVersion: '1.46.0',
       commitSha: 'sha',
       mode: 'branch',
       platform: 'windows',
@@ -115,7 +127,7 @@ describe('Playwright run state', () => {
       task: 'all'
     })
 
-    expect(run.cases['MP-133']).toMatchObject({
+    expect(run.cases['N-01']).toMatchObject({
       status: 'not_applicable',
       summary: 'Not supported on windows'
     })
@@ -125,6 +137,7 @@ describe('Playwright run state', () => {
   it('reports a recorded task with no applicable platform cases as not applicable', () => {
     const run = createRun({
       appVersion: 'development',
+      mockVersion: '1.46.0',
       commitSha: 'sha',
       mode: 'branch',
       platform: 'windows',
@@ -137,12 +150,13 @@ describe('Playwright run state', () => {
       cases: { 'MP-132': { id: 'MP-132', status: 'not_applicable', summary: 'Not supported on windows' } },
       phases: {}
     }
-    expect(getRunVerdict(finalizeRun(historical))).toBe('development_not_applicable')
+    expect(getRunVerdict(finalizeRun(historical))).toBe('mock_not_applicable')
   })
 
   it('marks unselected tasks as not applicable', () => {
     const run = createRun({
       appVersion: 'development',
+      mockVersion: '1.46.0',
       commitSha: 'sha',
       mode: 'branch',
       platform: 'macos',
@@ -152,10 +166,33 @@ describe('Playwright run state', () => {
     })
 
     expect(run.cases['S-01'].status).toBe('pending')
-    expect(run.cases['M-01']).toMatchObject({
+    expect(run.cases['N-01']).toMatchObject({
       status: 'not_applicable',
       summary: 'Not selected by task startup-smoke'
     })
+  })
+
+  it('records the executed selection per phase and rejects empty or duplicated sets', () => {
+    const run = createRun({
+      appVersion: 'development',
+      mockVersion: '1.46.0',
+      commitSha: 'sha',
+      mode: 'branch',
+      platform: 'macos',
+      ref: 'main',
+      runner: 'macos-latest',
+      task: 'startup-smoke'
+    })
+
+    const recorded = recordSelection(run, 'startup', ['S-01'], '2026-11-17T00:00:00.000Z')
+    expect(recorded.selections).toEqual({ startup: { ids: ['S-01'], recordedAt: '2026-11-17T00:00:00.000Z' } })
+    // The original run is untouched: other phases and the cases map stay as they were.
+    expect(run.selections).toBeUndefined()
+    expect(recorded.cases['S-01'].status).toBe('pending')
+
+    expect(() => recordSelection(run, 'startup', [])).toThrow('collected no cases')
+    expect(() => recordSelection(run, 'startup', ['S-01', 'S-01'])).toThrow('collected duplicate cases')
+    expect(() => recordSelection(run, 'notes', ['S-01'])).toThrow('Unknown or unselected regression phase')
   })
 })
 
@@ -170,6 +207,7 @@ describe('atomic run-state writes', () => {
     filePath = join(directory, 'run.json')
     const run = createRun({
       appVersion: 'development',
+      mockVersion: '1.46.0',
       commitSha: 'base',
       mode: 'branch',
       platform: 'windows',

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { type UseFormReturn, useWatch } from 'react-hook-form'
+import { type UseFormReturn } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -13,14 +13,13 @@ import {
   InputGroupInput
 } from '@cherrystudio/ui'
 import type { ModelSelectorFilter } from '@renderer/components/ModelSelector'
-import { EmojiAvatarPicker } from '@renderer/components/resourceCatalog/dialogs/components/DialogFormFields'
 import {
   CompactModelField,
-  type ModelLabels,
-  TextInputField
+  type ModelLabels
 } from '@renderer/components/resourceCatalog/dialogs/components/EditDialogShared'
 
 import type { ResourceCreateWizardFormValues } from '../types'
+import { CreateAvatarPicker } from './CreateAvatarPicker'
 
 const EMPTY_MODEL_LABELS: ModelLabels = {
   modelId: null,
@@ -29,7 +28,46 @@ const EMPTY_MODEL_LABELS: ModelLabels = {
   contextCompressModelId: null
 }
 
+type ModelFieldProps = {
+  form: UseFormReturn<ResourceCreateWizardFormValues>
+  portalContainer: HTMLElement | null
+  modelFilter?: ModelSelectorFilter
+  isModelDisabled?: ModelSelectorFilter
+  onSettingsNavigate?: (navigate: () => void) => void
+}
+
+/** Model picker shared by the basic step and the auto-create entry; owns its label state. */
+export function CreateModelField({
+  form,
+  portalContainer,
+  modelFilter,
+  isModelDisabled,
+  onSettingsNavigate,
+  labelClassName = 'font-medium'
+}: ModelFieldProps & { labelClassName?: string }) {
+  const { t } = useTranslation()
+  const [modelLabels, setModelLabels] = useState<ModelLabels>(EMPTY_MODEL_LABELS)
+
+  return (
+    <CompactModelField
+      form={form}
+      name="modelId"
+      label={t('common.model')}
+      labelClassName={labelClassName}
+      filter={modelFilter}
+      isModelDisabled={isModelDisabled}
+      portalContainer={portalContainer}
+      modelLabels={modelLabels}
+      setModelLabels={setModelLabels}
+      onSettingsNavigate={onSettingsNavigate}
+      triggerClassName="h-9 rounded-md border border-input bg-transparent px-3 hover:bg-accent/50 aria-expanded:bg-accent/50"
+    />
+  )
+}
+
 type BasicInfoStepProps = {
+  disabled: boolean
+  onImagePendingChange: (pending: boolean) => void
   form: UseFormReturn<ResourceCreateWizardFormValues>
   portalContainer: HTMLElement | null
   fallbackAvatar: string
@@ -38,13 +76,71 @@ type BasicInfoStepProps = {
   onSettingsNavigate?: (navigate: () => void) => void
 }
 
+/** Avatar + name input. The auto-create entry leaves the name optional (it is generated). */
+function AvatarNameField({
+  form,
+  portalContainer,
+  fallbackAvatar,
+  disabled,
+  onImagePendingChange,
+  required = false,
+  placeholder
+}: {
+  form: UseFormReturn<ResourceCreateWizardFormValues>
+  portalContainer: HTMLElement | null
+  fallbackAvatar: string
+  disabled?: boolean
+  /** Reports while a chosen image is being prepared, so create waits for it. */
+  onImagePendingChange?: (pending: boolean) => void
+  required?: boolean
+  placeholder?: string
+}) {
+  const { t } = useTranslation()
+
+  return (
+    <FormField
+      control={form.control}
+      name="name"
+      rules={required ? { validate: (value) => value.trim().length > 0 || t('common.required_field') } : undefined}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel className="font-medium">{t('library.config.dialogs.create.avatar_name_label')}</FormLabel>
+          <InputGroup>
+            <InputGroupAddon className="py-0">
+              <CreateAvatarPicker
+                form={form}
+                fallbackAvatar={fallbackAvatar}
+                portalContainer={portalContainer}
+                disabled={disabled}
+                onPendingChange={onImagePendingChange}
+                avatarClassName="border-0"
+                avatarFontSize={18}
+              />
+            </InputGroupAddon>
+            <FormControl>
+              <InputGroupInput
+                {...field}
+                className="pl-1!"
+                placeholder={placeholder ?? t('library.config.dialogs.create.name_placeholder')}
+              />
+            </FormControl>
+          </InputGroup>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  )
+}
+
 /**
- * Step 1 (shared by assistant + agent): avatar, name, model, description.
+ * Step 1 (shared by assistant + agent): avatar, name, model. The entry's purpose is the description.
  * Reuses the edit-dialog field components verbatim — field names match. Owns its
  * own emoji-picker and model-label state so selecting a model/avatar re-renders
  * only this step, never the dialog shell (keeps DialogContent's ref stable).
  */
 export function BasicInfoStep({
+  disabled,
+  onImagePendingChange,
   form,
   portalContainer,
   fallbackAvatar,
@@ -52,73 +148,27 @@ export function BasicInfoStep({
   isModelDisabled,
   onSettingsNavigate
 }: BasicInfoStepProps) {
-  const { t } = useTranslation()
-  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false)
-  const [modelLabels, setModelLabels] = useState<ModelLabels>(EMPTY_MODEL_LABELS)
-  const avatar = useWatch({ control: form.control, name: 'avatar' })
-
   useEffect(() => {
     form.setFocus('name')
   }, [form])
 
   return (
     <div className="flex flex-col gap-4">
-      <FormField
-        control={form.control}
-        name="name"
-        rules={{ validate: (value) => value.trim().length > 0 || t('common.required_field') }}
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel className="font-medium">{t('library.config.dialogs.create.avatar_name_label')}</FormLabel>
-            <InputGroup>
-              <InputGroupAddon className="py-0">
-                <EmojiAvatarPicker
-                  value={avatar}
-                  fallback={fallbackAvatar}
-                  open={emojiPickerOpen}
-                  onOpenChange={setEmojiPickerOpen}
-                  onChange={(value) => form.setValue('avatar', value, { shouldDirty: true })}
-                  ariaLabel={t('library.config.dialogs.create.avatar_aria')}
-                  portalContainer={portalContainer}
-                  avatarClassName="border-0"
-                  avatarFontSize={18}
-                />
-              </InputGroupAddon>
-              <FormControl>
-                <InputGroupInput
-                  {...field}
-                  className="pl-1!"
-                  placeholder={t('library.config.dialogs.create.name_placeholder')}
-                />
-              </FormControl>
-            </InputGroup>
-            <FormMessage />
-          </FormItem>
-        )}
+      <AvatarNameField
+        form={form}
+        portalContainer={portalContainer}
+        fallbackAvatar={fallbackAvatar}
+        disabled={disabled}
+        onImagePendingChange={onImagePendingChange}
+        required
       />
 
-      {
-        <CompactModelField
-          form={form}
-          name="modelId"
-          label={t('common.model')}
-          labelClassName="font-medium"
-          filter={modelFilter}
-          isModelDisabled={isModelDisabled}
-          portalContainer={portalContainer}
-          modelLabels={modelLabels}
-          setModelLabels={setModelLabels}
-          onSettingsNavigate={onSettingsNavigate}
-          triggerClassName="h-9 rounded-md border border-input bg-transparent px-3 hover:bg-accent/50 aria-expanded:bg-accent/50"
-        />
-      }
-
-      <TextInputField
+      <CreateModelField
         form={form}
-        name="description"
-        label={t('common.description')}
-        labelClassName="font-medium"
-        placeholder={t('library.config.dialogs.create.description_placeholder')}
+        portalContainer={portalContainer}
+        modelFilter={modelFilter}
+        isModelDisabled={isModelDisabled}
+        onSettingsNavigate={onSettingsNavigate}
       />
     </div>
   )

@@ -27,7 +27,6 @@ tests/e2e/
 │   │   ├── waitHelpers.ts
 │   │   ├── uiLocator.ts
 │   │   └── index.ts
-│   ├── appLaunch.test.ts
 │   └── composerFocus.test.ts
 └── regression/               # Controller-owned critical-path suite
     ├── README.md
@@ -62,6 +61,7 @@ CI 上传主进程日志、失败截图和 Playwright trace，报告位于 `elec
 
 1. Install dependencies: `pnpm install`
 2. Build the application: `pnpm build`
+3. Download managed binaries with `pnpm download:binaries`, then set `E2E_RIPGREP_BIN` to the absolute `resources/binaries/<platform>-<arch>/rg` path (`rg.exe` on Windows). Notes cases fail when this executable is missing; the regression workflow sets it automatically.
 
 #### Commands
 
@@ -73,7 +73,7 @@ pnpm test:e2e
 pnpm test:e2e --headed
 
 # Run a specific test file
-pnpm playwright test tests/e2e/smoke/appLaunch.test.ts
+pnpm playwright test tests/e2e/smoke/composerFocus.test.ts
 
 # 运行匹配名称的测试
 pnpm playwright test -g "fresh profiles"
@@ -107,6 +107,7 @@ Test design and review follow the [Frontend Testing Guidelines](../../docs/dev/r
 The smoke suite uses the following Electron E2E infrastructure:
 
 - Import fixtures and assertions from `smoke/fixtures/electron.fixture.ts`: `test`, `expect`, `electronApp`, and `mainWindow`.
+- Use `launchSmokeElectron` from the same fixture when a test manages its own profile or restarts Electron.
 - Use `smoke/utils/uiLocator.ts` to locate stable application boundaries defined in the
   [UI Semantic Contract](../../docs/dev/references/components/ui-semantic-contract.md).
 - Refer to `playwright.config.ts` in the repository root for runtime settings.

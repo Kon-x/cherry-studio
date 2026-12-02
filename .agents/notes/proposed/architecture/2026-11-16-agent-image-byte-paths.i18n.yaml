@@ -1,0 +1,5 @@
+# Bilingual-pair consistency record (docs/dev/i18n/README.md).
+# After editing either side, update its counterpart and re-record with:
+#   pnpm docs:check-pairing --write .agents/notes/proposed/architecture/2026-11-16-agent-image-byte-paths.md
+2026-11-16-agent-image-byte-paths.md: 3b4d2104baca7651bc5acde6489885cbb758c94b
+2026-11-16-agent-image-byte-paths.zh.md: bd69042b8f5d4f7737e7d0e1766c0784caf9d850

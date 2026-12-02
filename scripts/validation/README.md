@@ -12,7 +12,7 @@ unstaged, and untracked files. `--base <parent>` supports stacked branches.
 renames include both old and new paths. Missing history falls back to full validation.
 
 Ordinary Markdown under docs, agent notes, and changesets, root Markdown, source
-READMEs, and translation-pairing `.i18n.yaml` sidecars select format and documentation checks. Runtime Markdown under resources
+READMEs, the generated `docs/dev/sources-index.json`, and translation-pairing `.i18n.yaml` sidecars select format and documentation checks. Runtime Markdown under resources
 retains full checks. Skill files select the skill gate as well. Unknown inputs,
 root configuration, workflow changes, and the planner itself select all tasks.
 
@@ -33,12 +33,15 @@ it does not claim that file-level affected tests cover runtime dependencies.
 
 `--group repository|lint|types|i18n|main|renderer|packages|platform|checks|tests` restricts an
 existing plan. `--shard=N/M` forwards Vitest's built-in sharding option. `--plan --json`
-prints a machine-readable plan. Test commands are one Vitest invocation with explicit
+prints a machine-readable plan. `--no-tests` removes Linux and native platform tests
+from the plan. Test commands are one Vitest invocation with explicit
 projects; compilers run serially. Local Vitest defaults to two workers, overridable
 through the direct Vitest command or project wrappers' `--maxWorkers` option.
 
-Required workspace packages are built before typechecks and tests; main tests rebuild
-SQLite for Node. Do not run Electron development and Node tests concurrently in one
+Required workspace packages, including sandbox, are built before typechecks and tests. CI setup marks a
+successful workspace build with `VALIDATION_WORKSPACE_PREPARED=true`, so later groups
+reuse those exports in the same job. Unprepared local validation still builds them.
+Do not run Electron development and Node tests concurrently in one
 worktree. Use isolated worktrees and dependency installations for concurrent agents.
 
 `VALIDATION_PLAN` lets CI execute the exact plan from its classification job.

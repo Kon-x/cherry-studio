@@ -51,7 +51,6 @@ describe('core sidebar shortcut providers', () => {
 
     expect(openWorkspace).toHaveBeenCalledWith(expect.objectContaining({ url: expectedUrl }))
   })
-
   it.each(CORE_SIDEBAR_SHORTCUT_PROVIDERS)('rejects unknown activations for $id', (shortcutProvider) => {
     const target: SidebarShortcutTarget = createSidebarShortcutTarget(shortcutProvider.id, 'resource', 'run')
 

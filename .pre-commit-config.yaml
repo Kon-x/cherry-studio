@@ -6,23 +6,26 @@ repos:
       - id: oxfmt-format-js
         name: Oxfmt format (JS/TS)
         language: system
-        entry: pnpm oxfmt --write --no-error-on-unmatched-pattern
+        entry: pnpm --config.verify-deps-before-run=error oxfmt --write --no-error-on-unmatched-pattern
         files: '\.(js|jsx|ts|tsx|cjs|mjs|cts|mts)$'
         pass_filenames: true
+        require_serial: true
 
       - id: eslint-fix
         name: ESLint fix
         language: system
-        entry: pnpm eslint --fix
+        entry: pnpm --config.verify-deps-before-run=error eslint --fix
         files: '\.(js|jsx|ts|tsx|cjs|mjs|cts|mts)$'
         pass_filenames: true
+        require_serial: true
 
       - id: oxfmt-format-other
         name: Oxfmt format (JSON/YAML/CSS/HTML)
         language: system
-        entry: pnpm oxfmt --write --no-error-on-unmatched-pattern
+        entry: pnpm --config.verify-deps-before-run=error oxfmt --write --no-error-on-unmatched-pattern
         files: '\.(json|yml|yaml|css|html)$'
         pass_filenames: true
+        require_serial: true
 
       # Staged-content pairing is a pre-commit gate only. At other hook types
       # (post-checkout, post-merge) nothing is staged, and always_run would
@@ -31,7 +34,7 @@ repos:
       - id: bilingual-pairing-staged
         name: Bilingual pairing (staged content)
         language: system
-        entry: pnpm docs:check-pairing --cached
+        entry: pnpm --config.verify-deps-before-run=error docs:check-pairing --cached
         files: '^(\.agents/notes/|CONTRIBUTING(?:\.i18n\.yaml|(?:\.zh)?\.md)$|docs/dev/i18n/)'
         stages: [pre-commit]
         always_run: true

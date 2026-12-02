@@ -84,12 +84,17 @@ export function buildPathRegistry() {
     'app.root.resources.binaries': path.join(appRootResources, 'binaries'),
     'app.utility_process': path.join(app.getAppPath(), 'out', 'utility-process'), // utility-process entry bundles
     'app.exe_file': app.getPath('exe'),
+    'app.portable_executable': process.env.PORTABLE_EXECUTABLE_FILE || '',
     'app.install': path.dirname(app.getPath('exe')), // directory containing the executable
     'app.logs': LOGS_DIR,
     'app.crash_dumps': app.getPath('crashDumps'),
     'app.session': appSession,
+    'app.session.partitions': path.join(appSession, 'Partitions'),
     'app.session.cache': path.join(appSession, 'Cache'), // Chromium cache Directory
     'app.session.webview': path.join(appSession, 'Partitions', 'webview'), // persist:webview Chromium partition
+    'app.pi_acp.file': app.isPackaged
+      ? path.join(appExtraResources, 'pi-acp', 'index.mjs')
+      : path.join(app.getAppPath(), 'out', 'pi-acp', 'index.mjs'),
     'app.extra_resources': appExtraResources, // electron-builder extraResources output root
     'app.temp': appTemp, // Cherry-specific temp under sys.temp
     'app.userdata': appUserData, // Electron per-app data dir (Cherry-owned)
@@ -157,6 +162,17 @@ export function buildPathRegistry() {
 
     // BinaryManager (tool manager)
     'feature.binary.data': appUserDataToolchainMise,
+    'feature.binary.data.cache': path.join(appUserDataToolchainMise, 'cache'),
+    'feature.binary.data.npm_cache': isWin
+      ? path.join(appUserDataToolchainMise, 'localappdata', 'npm-cache', '_cacache')
+      : path.join(appUserDataToolchainMise, 'home', '.npm', '_cacache'),
+    'feature.binary.data.aube_metadata_cache': path.join(
+      appUserDataToolchainMise,
+      'xdg',
+      'cache',
+      'aube',
+      'packuments-full-v1'
+    ),
     // Cherry-provisioned CPython for pipx tools. mise is never told about it —
     // naming a Python runtime there is what makes mise fetch its own from
     // GitHub releases (see binaryManager/pythonRuntime.ts).
@@ -181,6 +197,7 @@ export function buildPathRegistry() {
 
     // MCP
     'feature.mcp': path.join(CHERRY_HOME, 'mcp'),
+    'feature.mcp.app_preload_file': path.join(app.getAppPath(), 'out/preload/mcpAppGuest.js'),
     'feature.mcp.oauth': path.join(CHERRY_HOME, 'config', 'mcp', 'oauth'),
     'feature.mcp.workspace': path.join(appUserDataData, 'Workspace'),
     // MCP memory server's knowledge-graph JSON for the built-in MCP server
@@ -206,7 +223,7 @@ export function buildPathRegistry() {
     'feature.ovms.ovocr': path.join(CHERRY_HOME, 'ovms', 'ovocr'),
 
     'feature.mini_app.logs': path.join(LOGS_DIR, 'mini-apps'),
-    // Preserve the destination of v1 Agent-file imports without starting an Agent runtime.
+    // Historical files remain included in backups without starting an Agent runtime.
     'feature.agents.claude.root': path.join(appUserDataData, 'Agents', '.claude'),
 
     // Files / Notes / Knowledgebase
@@ -220,6 +237,7 @@ export function buildPathRegistry() {
     'feature.ocr.paddleocr': path.join(appUserDataRuntime, 'models', 'pp-ocrv6'),
 
     // Version log
+    'feature.legacy_upgrade.cache': path.join(CHERRY_HOME, 'cache', 'legacy-upgrade'),
     'feature.version_log.file': path.join(appUserData, 'version.log'),
 
     // Backup restore promotion — the journal sidecar is owned by
@@ -270,13 +288,24 @@ export function buildPathRegistry() {
     'feature.files.tempcopy.temp': path.join(appTemp, 'files-tempcopy'),
 
     // -- E. v1.* — old-version data, cleanup-only and never auto-created --
+    'feature.sandbox.temp': path.join(appTemp, 'sandbox'),
+    'feature.sandbox.native.builtin': path.join(
+      app.getAppPath().replace(/\.asar$/, '.asar.unpacked'),
+      'node_modules',
+      '@microsoft',
+      'mxc-sdk',
+      'bin',
+      process.arch
+    ),
     'v1.trace': path.join(CHERRY_HOME, 'trace'),
     'v1.cli.install': path.join(CHERRY_HOME, 'install'),
     'v1.database.file': path.join(appUserData, 'cherrystudio.sqlite'),
+    'v1.home_config_file': path.join(CHERRY_HOME, 'config', 'config.json'),
     'v1.agents.claude': path.join(appUserData, '.claude'),
 
     // -- F. external.* — third-party tool paths (Cherry reads/writes, does NOT own) --
     // Nested ternary (not object literal) to satisfy file-level ESLint constraint
+    'external.grok.version_file': path.join(sysHome, '.grok', 'version.json'),
     'external.obsidian.config_file': isWin
       ? path.join(app.getPath('appData'), 'obsidian', 'obsidian.json')
       : isMac
@@ -331,7 +360,13 @@ const NO_ENSURE = [
   'app.database.migrations',
   'feature.provider_registry.data',
   'feature.mini_app.logs',
-  'feature.agents.claude.root'
+  'feature.agents.claude.root',
+  'feature.mcp.app_preload_file',
+  'feature.sandbox.native.builtin',
+  'feature.binary.data.cache',
+  'feature.binary.data.npm_cache',
+  'feature.binary.data.aube_metadata_cache',
+  'feature.binary.data.uv_cache'
 ] as const satisfies readonly NoEnsureEntry[]
 
 /** Whether Application.getPath() should auto-create the directory for this key. */

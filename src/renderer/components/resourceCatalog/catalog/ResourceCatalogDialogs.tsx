@@ -53,6 +53,7 @@ export function ResourceCatalogDialogs({
         modelFilter={(candidate) => !isNonChatModel(candidate)}
         onOpenChange={dialogs.handleCreateDialogOpenChange}
         onSubmit={dialogs.handleSubmitCreateResource}
+        onStartConversation={(id) => onOpenAssistantChat?.(id)}
       />
       <ResourceEditDialogHost
         target={dialogs.editDialogTarget}

@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge, Button } from '@cherrystudio/ui'
+import { AssistantAvatarImage } from '@renderer/components/Avatar/AssistantAvatarImage'
 import type { ResourceItem } from '@renderer/types/resourceCatalog'
 import { cn } from '@renderer/utils/style'
 import type { Group } from '@shared/data/types/group'
@@ -69,7 +70,12 @@ export function ResourceCard({
               'flex size-10 shrink-0 items-center justify-center rounded-lg text-base',
               'bg-secondary text-secondary-foreground'
             )}>
-            {r.avatar}
+            <AssistantAvatarImage
+              src={r.avatarSrc}
+              alt={r.name}
+              className="size-10 rounded-lg object-cover"
+              fallback={r.avatar}
+            />
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">

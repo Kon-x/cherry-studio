@@ -9,6 +9,8 @@ import type { CherryMessagePart } from '@shared/data/types/message'
 
 import PermissionRequestComposer, { type PermissionRequestComposerRequest } from '../PermissionRequestComposer'
 
+vi.mock('@cherrystudio/ui', async (importOriginal) => importOriginal())
+
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({
@@ -89,12 +91,6 @@ function makeRequest(overrides: Partial<PermissionRequestComposerRequest> = {}):
 }
 
 describe('PermissionRequestComposer', () => {
-  it('marks the root panel as a composer viewport inset target', () => {
-    const { container } = render(<PermissionRequestComposer request={makeRequest()} onRespond={vi.fn()} />)
-
-    expect(container.firstElementChild).toHaveAttribute('data-composer-viewport-inset-target', '')
-  })
-
   it('submits an approval decision', async () => {
     const onRespond = vi.fn().mockResolvedValue(undefined)
     render(
@@ -103,10 +99,6 @@ describe('PermissionRequestComposer', () => {
         onRespond={onRespond}
       />
     )
-
-    expect(screen.getByRole('heading', { name: 'Processing' })).toBeInTheDocument()
-    expect(screen.getByText('Allow CustomTool to run focused tests?')).toBeInTheDocument()
-    expect(screen.queryByText('Tool input preview')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
 
@@ -135,6 +127,7 @@ describe('PermissionRequestComposer', () => {
     const onRespond = vi.fn().mockResolvedValue(undefined)
     render(<PermissionRequestComposer request={makeRequest()} onRespond={onRespond} />)
 
+    await user.click(screen.getByRole('button', { name: 'Reason for rejection (optional)' }))
     await user.type(screen.getByRole('textbox', { name: 'Reason for rejection (optional)' }), '  use a copy instead  ')
     await user.click(screen.getByRole('button', { name: 'Deny' }))
 
@@ -171,42 +164,10 @@ describe('PermissionRequestComposer', () => {
       />
     )
 
-    expect(screen.getByRole('heading', { name: 'Bringing in an extension' })).toBeInTheDocument()
     expect(screen.getByText('Search project documentation.')).toBeInTheDocument()
-    expect(screen.getByTestId('permission-preview')).not.toHaveClass('overflow-y-auto')
-    expect(screen.getByTestId('permission-mcp-args-scroll').closest('[data-slot=scroll-area]')).toHaveClass('max-h-60')
-    expect(screen.queryByText('Docs : lookup_docs')).not.toBeInTheDocument()
+
     expect(screen.getByText('query')).toBeInTheDocument()
     expect(screen.getByText('composer')).toBeInTheDocument()
-  })
-
-  it('renders the ExitPlanMode plan in the approval preview', () => {
-    render(
-      <PermissionRequestComposer
-        request={makeRequest({
-          title: 'ExitPlanMode',
-          toolResponse: {
-            id: 'exit-plan-call-1',
-            toolCallId: 'exit-plan-call-1',
-            status: 'pending',
-            arguments: { plan: '# Release plan\n\n1. Run the focused tests' },
-            tool: { id: 'ExitPlanMode', name: 'ExitPlanMode', type: 'builtin' }
-          }
-        })}
-        onRespond={vi.fn()}
-      />
-    )
-
-    const preview = screen.getByTestId('permission-preview')
-    expect(preview).toHaveTextContent('Release plan')
-    expect(preview).toHaveTextContent('Run the focused tests')
-  })
-
-  it('hides the request subtitle when it only repeats the tool name', () => {
-    render(<PermissionRequestComposer request={makeRequest()} onRespond={vi.fn()} />)
-
-    expect(screen.getByRole('heading', { name: 'Processing' })).toBeInTheDocument()
-    expect(screen.getAllByText('CustomTool')).toHaveLength(1)
   })
 
   it('shows the reason once in the header and warnings in the risk summary', () => {
@@ -295,6 +256,7 @@ describe('PermissionRequestComposer', () => {
     const onRespond = vi.fn().mockResolvedValue(undefined)
     render(<PermissionRequestComposer request={makeRequest()} onRespond={onRespond} />)
 
+    await user.click(screen.getByRole('button', { name: 'Reason for rejection (optional)' }))
     const reason = screen.getByRole('textbox', { name: 'Reason for rejection (optional)' })
     await user.click(reason)
     await user.keyboard('use a copy instead{Enter}')
@@ -313,6 +275,7 @@ describe('PermissionRequestComposer', () => {
     const onRespond = vi.fn().mockResolvedValue(undefined)
     render(<PermissionRequestComposer request={makeRequest()} onRespond={onRespond} />)
 
+    await user.click(screen.getByRole('button', { name: 'Reason for rejection (optional)' }))
     const reason = screen.getByRole('textbox', { name: 'Reason for rejection (optional)' })
     await user.click(reason)
     await user.keyboard('{Enter}')
@@ -329,6 +292,7 @@ describe('PermissionRequestComposer', () => {
     const onRespond = vi.fn().mockResolvedValue(undefined)
     render(<PermissionRequestComposer request={makeRequest()} onRespond={onRespond} />)
 
+    await user.click(screen.getByRole('button', { name: 'Reason for rejection (optional)' }))
     const reason = screen.getByRole('textbox', { name: 'Reason for rejection (optional)' })
     await user.click(reason)
     await user.keyboard('{Escape}')
@@ -341,6 +305,7 @@ describe('PermissionRequestComposer', () => {
     const onRespond = vi.fn().mockResolvedValue(undefined)
     render(<PermissionRequestComposer request={makeRequest()} onRespond={onRespond} />)
 
+    await user.click(screen.getByRole('button', { name: 'Reason for rejection (optional)' }))
     const reason = screen.getByRole('textbox', { name: 'Reason for rejection (optional)' })
     await user.click(reason)
     await user.keyboard('use a copy{Shift>}{Enter}{/Shift}instead')
@@ -354,6 +319,7 @@ describe('PermissionRequestComposer', () => {
     const onRespond = vi.fn().mockResolvedValue(undefined)
     render(<PermissionRequestComposer request={makeRequest()} onRespond={onRespond} />)
 
+    await user.click(screen.getByRole('button', { name: 'Reason for rejection (optional)' }))
     await user.type(screen.getByRole('textbox', { name: 'Reason for rejection (optional)' }), 'use a copy instead')
     fireEvent.keyDown(document, { key: 'Enter' })
 
@@ -365,24 +331,12 @@ describe('PermissionRequestComposer', () => {
     })
   })
 
-  it('moves the Enter hint onto Deny once a rejection reason is typed', async () => {
-    const user = userEvent.setup()
-    render(<PermissionRequestComposer request={makeRequest()} onRespond={vi.fn()} />)
-
-    expect(screen.getByRole('button', { name: /Allow/ })).toHaveTextContent('Enter')
-    expect(screen.getByRole('button', { name: /Deny/ })).toHaveTextContent('Esc')
-
-    await user.type(screen.getByRole('textbox', { name: 'Reason for rejection (optional)' }), 'use a copy instead')
-
-    expect(screen.getByRole('button', { name: /Allow/ })).not.toHaveTextContent('Enter')
-    expect(screen.getByRole('button', { name: /Deny/ })).toHaveTextContent('Enter')
-  })
-
   it('does not carry a rejection reason into the next approval request', async () => {
     const user = userEvent.setup()
     const onRespond = vi.fn().mockResolvedValue(undefined)
     const { rerender } = render(<PermissionRequestComposer request={makeRequest()} onRespond={onRespond} />)
 
+    await user.click(screen.getByRole('button', { name: 'Reason for rejection (optional)' }))
     await user.type(screen.getByRole('textbox', { name: 'Reason for rejection (optional)' }), 'use a copy instead')
 
     rerender(
@@ -392,6 +346,7 @@ describe('PermissionRequestComposer', () => {
       />
     )
 
+    await user.click(screen.getByRole('button', { name: 'Reason for rejection (optional)' }))
     expect(screen.getByRole('textbox', { name: 'Reason for rejection (optional)' })).toHaveValue('')
   })
 

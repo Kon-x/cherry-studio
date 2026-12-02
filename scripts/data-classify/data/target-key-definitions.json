@@ -6,11 +6,32 @@
   },
   "definitions": [
     {
+      "targetKey": "feature.api_gateway.lan_http_enabled",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Allow API-key authenticated model requests from the local network"
+    },
+    {
+      "targetKey": "agent.input.suggestions.enabled",
+      "type": "boolean",
+      "defaultValue": true,
+      "status": "classified",
+      "description": "Predict a next prompt after Agent replies and let Tab fill it into the draft"
+    },
+    {
       "targetKey": "assistant.archive.related_topics",
       "type": "boolean",
       "defaultValue": false,
       "status": "classified",
       "description": "Remember whether archiving an assistant also archives its related topics"
+    },
+    {
+      "targetKey": "chat.message.scroll_to_bottom_on_send",
+      "type": "boolean",
+      "defaultValue": true,
+      "status": "classified",
+      "description": "Scroll to the latest message after successfully sending a message"
     },
     {
       "targetKey": "chat.message.user_content.default_expanded",
@@ -785,6 +806,16 @@
       "description": "Command shortcut: chat.message.copy_last (unified command system)"
     },
     {
+      "targetKey": "shortcut.chat.message.quote_selection",
+      "type": "PreferenceTypes.PreferenceShortcutType",
+      "defaultValue": {
+        "binding": ["CommandOrControl", "Shift", "Y"],
+        "enabled": true
+      },
+      "status": "classified",
+      "description": "Command shortcut: chat.message.quote_selection (unified command system)"
+    },
+    {
       "targetKey": "shortcut.chat.message.edit_last_user",
       "type": "PreferenceTypes.PreferenceShortcutType",
       "defaultValue": {
@@ -1396,6 +1427,10 @@
           "visible": true
         },
         {
+          "id": "desktop_control",
+          "visible": true
+        },
+        {
           "id": "plan",
           "visible": true
         },
@@ -1426,6 +1461,33 @@
       ],
       "status": "classified",
       "description": "Ordered session details sections and their visibility"
+    },
+    {
+      "targetKey": "chat.topics.sort",
+      "type": "PreferenceTypes.ConversationListSort",
+      "defaultValue": {
+        "by": "lastActivityAt",
+        "direction": "desc"
+      },
+      "status": "classified",
+      "description": "Independent conversation list sorting"
+    },
+    {
+      "targetKey": "agent.session.sort",
+      "type": "PreferenceTypes.ConversationListSort",
+      "defaultValue": {
+        "by": "lastActivityAt",
+        "direction": "desc"
+      },
+      "status": "classified",
+      "description": "Independent conversation list sorting"
+    },
+    {
+      "targetKey": "chat.narrow_mode.resizable",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Allow dragging conversation edges to resize centered column width when wide layout mode is off"
     }
   ]
 }

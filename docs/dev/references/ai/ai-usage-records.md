@@ -1,13 +1,16 @@
 ---
 description: Immutable ai_usage_record analytics — capture ownership, frozen attribution snapshots, and MessageStats projection
 sources:
+  - src/shared/ai/localAgentUsage.ts
   - src/main/data/db/schemas/aiUsageRecord.ts
   - src/main/data/services/AiUsageRecordService.ts
   - src/main/ai/utils/usageCapture.ts
   - src/main/ai/hooks/billingHook.ts
   - src/shared/data/types/providerBilling.ts
   - src/shared/utils/providerBilling.ts
+  - src/shared/utils/providerBillingDefaults.ts
   - src/shared/utils/usagePricing.ts
+  - src/renderer/pages/settings/UsageSettings
   - src/renderer/pages/settings/ProviderSettings/BillingSettings/BillingPreview.tsx
 ---
 
@@ -15,9 +18,8 @@ sources:
 
 `ai_usage_record` is the best-effort fact source with immutable amounts for observable AI
 provider invocations. One successful provider/model invocation produces one
-`invocation` row. During v1 migration, one usage-bearing historical assistant
-message produces one `legacy-aggregate` row whose `requestCount` is estimated
-from its block sequence.
+`invocation` row. Previously migrated usage-bearing assistant messages remain
+as `legacy-aggregate` rows, with estimated request counts from their block sequences.
 
 The records drive two read models:
 
@@ -59,14 +61,28 @@ invoices remain authoritative.
   - `GET /ai-usage-records/stats`
   - `GET /ai-usage-records/timeline`
 
+## Historical local observations
+
+`GET /ai-usage-records/local` reads retained native observations by report date
+from message JSON and legacy `local-agent:*` records. Historical
+`MessageData.localTurnUsage` includes reported models, tokens and attribution;
+`MessageData.localSessionCost` retains cumulative snapshots in the reported
+currency. The query selects the latest session-cost snapshot per historical
+Agent and native session within the requested window.
+
+These summaries remain separate from provider billing and invocation token
+totals. Missing values remain unknown, and explicit zero remains observed data.
+The fork does not start a runtime or create new native observations when reading
+this history.
+
 ## Invariants and ownership
 
-- Usage and cost have one fact source: `ai_usage_record`.
+- Provider invocation usage and cost come from `ai_usage_record`. Historical
+  native cumulative costs remain diagnostic snapshots.
 - Invocation amounts and request-time snapshots are insert-only. A duplicate
   `requestId` is ignored; a different payload logs an integrity warning.
-- Native response correlation can fill an initially unknown message link, including
-  a child message. It never changes tokens,
-  cost, pricing, credential, or source snapshots and never inserts another charge.
+- Historical records may retain message links recorded by earlier runtimes.
+  Reading these links does not change tokens, cost, pricing, credential or source snapshots.
 - Message persistence owns content, status, and message-level end-to-end
   timings. It never creates or repairs usage records.
 - `MessageStats` usage, cost, request counts, and `providerPerformance` are a
@@ -124,7 +140,7 @@ The Cost calculation icon beside the provider's model filter opens draft billing
 settings; Save applies them, Cancel discards edits, and Reset removes only
 `providerSettings.billing`. Disabling schedules retains their rules.
 
-- The default multiplier is 1. A matching period replaces it. Multipliers are
+- The generic default multiplier is 1. A matching period replaces it. Multipliers are
   finite and nonnegative; zero makes known prices free, not missing prices.
 - Daily periods use a saved fixed UTC offset and whole-hour 24-hour pickers.
   Start is inclusive, end exclusive; `24:00` is allowed only as an end.
@@ -138,12 +154,33 @@ settings; Save applies them, Cancel discards edits, and Reset removes only
   at the start. Calls crossing a boundary retain those prices; later tool calls,
   retries and fallback models resolve again. Settings edits do not rewrite history.
 
+DeepSeek's first-party Flash, Pro and the two retired Flash aliases inherit the
+weekday schedule when no provider billing override or stored model-price override
+exists. Provider preset identity and the actual `https://api.deepseek.com` host must
+both match. Copies of that preset retain eligibility; third-party relays do not.
+Defaults resolve on read for existing and new accounts. Reset removes the override
+and restores applicable defaults; saving untouched defaults does not pin a copy.
+
+The catalog holds USD peak token prices. In Beijing time, Monday–Friday periods
+09:00–12:00 and 14:00–18:00 use multiplier 1; other times use 0.5. The schedule-level
+`cn-weekdays` condition checks only the day of week, in every year. Weekday holidays
+follow ordinary weekday rates; weekend makeup workdays remain off-peak. There is no
+holiday table or missing-year fallback. Legacy settings without this condition still
+apply daily. Snapshots retain default source and rule version. These are client estimates, not a claim
+about DeepSeek's undisclosed cross-boundary settlement rule.
+
+The settings preview accepts a date and highlights the current period for today.
+It uses the same default eligibility
+and multiplier resolver as capture. Model price overrides remain undiscounted
+unless the user explicitly saves provider billing rules. Turning off the calendar
+or schedule persists that choice. No currency conversion, historical recalculation
+or discount on separately billed search, file and speech APIs is performed.
+
 | Invocation path | Pricing capture |
 | --- | --- |
 | Language calls | Each `doGenerate` / `doStream`. |
 | Embedding, SDK image and rerank | Each provider call, below SDK batching/retries. Rerank may still lack billable usage. |
 | Custom async images | Image submission. |
-| Direct DSH / Claude Code / external CLI | Frozen connection prices, refreshed at reconciliation. Without a reliable start time, use the highest active daily multiplier and record `peak_fallback`; include the default only for uncovered time. |
 
 Missing required prices remain unpriced. Billing is stored in provider JSON and
 preserved by duplication and backup. Older snapshots and billing settings remain
@@ -184,13 +221,9 @@ type AiUsageCredentialReceipt =
 ```
 
 `explicit` and `matched` require the selected configured key identity. `auth`
-identifies provider-level OAuth/CLI/IAM authentication and cannot carry a key.
+identifies provider-level OAuth/IAM authentication and cannot carry a key.
 `unknown` carries neither. An unmatched override is `unknown`; it is never
 attributed to a rotation pointer after the fact.
-
-If a prewarmed Claude process is consumed, the connection uses that process's
-stored receipt because it selected the credential that actually serves the
-request.
 
 ## Record model
 
@@ -225,7 +258,6 @@ Request id namespaces are:
 
 - language middleware: `ai-sdk:<providerId>:<uuid>`
 - aiCore provider handlers: `ai-core:<modality>:<uuid>`
-- Agent SDK: `claude-agent:<assistant-message-id>`
 - custom async image: `custom-image:<job-id>`
 - migration: `legacy:<message-kind>:<message-id>`
 
@@ -248,13 +280,10 @@ outputTokens / (timeCompletionMs - timeFirstTokenMs)
 If TTFT is absent or is not before completion, the denominator is
 `timeCompletionMs`. Missing/non-positive output or duration produces no value.
 
-Embedding, image, and rerank completion time is measured by the owner around
-the actual provider call. Direct/external Agent calls use the SDK's per-step
-`ttft_ms` plus the monotonic `message_start` to terminal delta/stop interval;
-steps without `ttft_ms` keep TTFT and completion null. Gateway-backed Agent
-calls pass through the language middleware and have normal per-call metrics.
-Legacy record metrics are also null; their historical message-level timings
-stay in `MessageStats`.
+Embedding, image and rerank completion time is measured around the actual
+provider call. Historical native records can retain metrics reported by their
+original runtime. Legacy aggregate metrics remain null; historical
+message-level timing stays in `MessageStats`.
 
 ## Cost semantics
 
@@ -308,7 +337,7 @@ Costs are never converted or summed across currencies.
 ## MessageStats projection
 
 For each linked message, the service rebuilds usage/cost fields in the same
-SQLite transaction as record insertion or late native response association:
+SQLite transaction as record insertion:
 
 - token fields sum per record; each row uses
   `totalTokens ?? inputTokens + outputTokens`;
@@ -332,11 +361,10 @@ Therefore record-first and message-first write order converge to the same
 `MessageStats`.
 
 Temporary message append reads the current projection. Promotion only rebuilds
-that projection; it does not create a record. Agent message upsert follows the
-same rule.
+that projection; it does not create a record.
 
 After commit, the service publishes changes for all three usage endpoints and
-for any affected chat/agent message read model. A write failure is logged and
+for any affected chat message read model. A write failure is logged and
 never changes the AI result.
 
 ## Multi-step message performance
@@ -364,9 +392,7 @@ lacks absolute timestamps and tool/approval intervals.
 
 `AiStreamManager` owns one runtime timing collector per message execution. AI
 SDK tools report their exact execute interval through the existing loop hooks.
-Direct/external Claude Agent tools use the SDK's
-`PostToolUse`/`PostToolUseFailure.duration_ms`, which excludes approval and hook
-time. Approval spans begin when the approval request is emitted and end on
+Approval spans begin when the approval request is emitted and end on
 approve, deny, abort, or error.
 
 A continuation's context provider includes the persisted timing snapshot in
@@ -399,40 +425,19 @@ historical data. Usage queries and backups retain these rows without loading a r
 
 ## Historical migration
 
-`AiUsageRecordMigrator` runs after chat and agent message migration.
-
-- It reads only migrated message rows; it does not join current provider,
-  model, assistant, or agent configuration.
-- Each usage-bearing assistant message becomes one `legacy-aggregate`.
-- `ChatMigrator` and `AgentsMigrator` estimate request count from raw blocks
-  and persist it in the migrated `MessageStats`, so resume does not rely on an
-  in-memory map.
-- The estimate starts at one and adds one for each consecutive/parallel tool
-  group followed by model output. Citation/file/source blocks do not split the
-  group, and a terminal tool group adds nothing.
-- Provider/model may remain unknown. Source comes only from
-  `messageSnapshot`. Credential attribution is always `unknown`.
-- Existing v1 cost is retained according to its stored semantics. Missing cost
-  is never recomputed from current pricing.
-- Legacy model pricing recognizes only absent/`$` as USD and `¥`/`￥` as CNY.
-  Other currency symbols are dropped instead of being assigned an invented
-  currency.
-- Legacy invocation metrics remain null; historical message timings are
-  preserved while usage/cost are rebuilt from the inserted record.
-- Stable request ids, keyset batches, progress reporting, rollback, and
-  row-by-row retry keep migration idempotent and resumable.
-
-See
-`src/main/data/migration/v2/migrators/README-AiUsageRecordMigrator.md` for the
-field mapping.
+Previously imported usage records remain in SQLite. New v1 imports require the [intermediate upgrade release](../data/v2-migration-guide.md); the current application does not rerun conversion or recompute historical costs.
 
 ## Query API and freshness
 
 `GET /ai-usage-records` is keyset-paginated (`limit` default 50, max 200) and
 sorts by `createdAt`, `totalTokens`, `cost`, `timeFirstTokenMs`, or
-`tokensPerSecond`. Cost sort requires and filters to one currency. Supplying
-`messageKind` and `messageId` together restricts the list to one message;
-supplying only one is rejected.
+`tokensPerSecond`. Cost sort requires `costCurrency` so unlike currencies never
+compete in the sort order, while keeping unpriced and other-currency rows after
+matching-currency entries rather than hiding them. Supplying `messageKind` and
+`messageId` together restricts the list to one message; supplying only one is
+rejected. Optional group-dimension filters (`providerId`, `modelId`,
+`sourceType`, `sourceId`, `apiKeyId`, `apiKeyAttribution`, `authMethod`) narrow
+the list to match a clicked analytics bucket.
 
 The message details card enables this message-scoped query only while the card
 is open and follows its keyset cursor until the message's records are loaded.
@@ -455,8 +460,8 @@ global SWR focus/reconnect revalidation is disabled.
 - A crash after a provider succeeds but before the best-effort SQLite insert
   can lose a record.
 - Provider-internal retries invisible to Cherry Studio are not separate calls.
-- Direct Agent SDK steps that omit `ttft_ms`, and all legacy rows, have no
-  honest per-call latency.
+- Historical native records without per-call timing, and all legacy aggregate
+  rows, have no per-call latency.
 - Individual provider steps with missing duration are omitted from the
   duration distribution and excluded from model TPS rather than estimated
   from tool/message events.
@@ -479,5 +484,4 @@ global SWR focus/reconnect revalidation is disabled.
 | `src/main/ai/utils/usageCapture.ts` | Immutable provider/model/key/pricing capture factories |
 | `src/main/ai/hooks/billingHook.ts` | Language middleware and operation coverage |
 | `packages/aiCore/src/core/runtime/` | Embedding/image/rerank provider-call events |
-| `src/main/data/migration/v2/migrators/AiUsageRecordMigrator.ts` | v1 aggregate migration |
 | `src/renderer/pages/settings/UsageSettings/` | Usage read model consumers |

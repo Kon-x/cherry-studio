@@ -1,0 +1,5 @@
+# Bilingual-pair consistency record (docs/dev/i18n/README.md).
+# After editing either side, update its counterpart and re-record with:
+#   pnpm docs:check-pairing --write .agents/notes/implemented/architecture/2026-11-09-agent-runtime-acp-v1.md
+2026-11-09-agent-runtime-acp-v1.md: 1a2ba55d8b9ac12c33fc1c004d49253eb2a9d375
+2026-11-09-agent-runtime-acp-v1.zh.md: e1664b5ee57ad7ee77172160b21010259c71fc53

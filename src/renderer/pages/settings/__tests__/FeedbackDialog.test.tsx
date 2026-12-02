@@ -72,7 +72,14 @@ describe('FeedbackDialog', () => {
     })
   })
 
-  it('opens the one-step diagnostic upload dialog', async () => {
+  it('closes the chooser and opens an email draft with version and platform details', async () => {
+    mocks.ipcRequest.mockImplementation(async (route: string) => {
+      if (route === 'app.get_info') return { version: '2.1.9' }
+      if (route === 'system.shell.open_external_website') {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      }
+      return undefined
+    })
     render(<ControlledFeedbackDialog />)
 
     fireEvent.click(screen.getByRole('button', { name: new RegExp(enUs['settings.about.feedback.diagnostics.title']) }))

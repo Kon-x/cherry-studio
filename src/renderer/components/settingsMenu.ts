@@ -43,6 +43,10 @@ export interface SettingsMenuEntry {
   /** i18n key of the menu title — always searchable as the section baseline */
   titleKey: string
   icon: ReactNode
+  /** Optional badge label i18n key rendered on the right of the menu item */
+  badgeKey?: string
+  /** Optional tooltip i18n key for the menu item's badge */
+  badgeTooltipKey?: string
   /** Group title key (`settings.menuGroups.*`); omitted for the ungrouped head section */
   groupKey?: string
 }

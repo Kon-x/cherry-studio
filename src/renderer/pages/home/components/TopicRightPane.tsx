@@ -1,9 +1,10 @@
 import { Activity, GitBranch } from 'lucide-react'
 import type { PropsWithChildren } from 'react'
-import { createContext, lazy, Suspense, use, useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
+import { createContext, lazy, Suspense, use, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { TopicMessageFlowLiveState } from '@renderer/components/chat/flow'
+import { AssistantProfilePane, PROFILE_PANE_ID } from '@renderer/components/chat/panes/profile'
 import {
   createResourcePaneCapability,
   RESOURCE_PANE_TAB,
@@ -15,6 +16,7 @@ import {
   RightPanelProvider,
   RightPanelShortcut,
   RightPanelViewport,
+  useOptionalRightPanelState,
   useRightPanelState
 } from '@renderer/components/chat/panes/Shell'
 import type { ResourceListRevealRequest } from '@renderer/components/chat/resourceList/base'
@@ -27,6 +29,10 @@ const TracePane = lazy(() =>
 )
 
 interface TopicRightPaneMeta {
+  /** The conversation's current Assistant, shown by the profile pane. */
+  assistantId?: string
+  /** Opens one of the Assistant's topics from its profile. */
+  onOpenTopic?: (topicId: string) => void
   topicId?: string
   topicName?: string
   /** Container-level trace id. When developer mode is on, the Trace tab renders this trace tree. */
@@ -40,6 +46,7 @@ interface TopicRightPaneViewportCallbacks {
 interface TopicRightPanelScope extends TopicRightPaneMeta {
   branchTitle: string
   developerMode: boolean
+  profileTitle: string
   resourcePane: ResourcePaneConfig | null
   traceTitle: string
 }
@@ -89,14 +96,15 @@ function createTopicBranchLiveStateStore(): TopicBranchLiveStateStore {
 }
 
 const TopicBranchLiveStateStoreContext = createContext<TopicBranchLiveStateStore | null>(null)
-const TopicRightPaneViewportContext = createContext<TopicRightPaneViewportCallbacks | null>(null)
+type TopicRightPaneViewportValue = TopicRightPaneViewportCallbacks & { branchOpenCycle: number }
+const TopicRightPaneViewportContext = createContext<TopicRightPaneViewportValue | null>(null)
 function useTopicBranchLiveStateStore(): TopicBranchLiveStateStore {
   const store = use(TopicBranchLiveStateStoreContext)
   if (!store) throw new Error('useTopicBranchLiveStateStore must be used within <TopicRightPane.Scope>')
   return store
 }
 
-function useTopicRightPaneViewport(): TopicRightPaneViewportCallbacks {
+function useTopicRightPaneViewport(): TopicRightPaneViewportValue {
   const value = use(TopicRightPaneViewportContext)
   if (!value) throw new Error('useTopicRightPaneViewport must be used within <TopicRightPane.Viewport>')
   return value
@@ -118,7 +126,7 @@ function TopicBranchRightPanel({ active, scope }: RightPanelComponentProps<Topic
   const panelState = useRightPanelState()
   const branchLiveState = useTopicBranchLiveState(scope.topicId ?? '')
   const callbacks = useTopicRightPaneViewport()
-  const canvasFocusKey = `${scope.topicId ?? ''}:${panelState.maximized ? 'maximized' : 'docked'}:${panelState.pdfLayoutRefreshKey}`
+  const canvasFocusKey = `${scope.topicId ?? ''}:${panelState.maximized ? 'maximized' : 'docked'}:${panelState.pdfLayoutRefreshKey}:${callbacks.branchOpenCycle}`
   const canvasLayoutReady = panelState.maximized || !panelState.pdfLayoutPending
 
   if (!scope.topicId) return null
@@ -147,6 +155,16 @@ function TopicTraceRightPanel({ active, scope }: RightPanelComponentProps<TopicR
   )
 }
 
+function TopicProfileRightPanel({ scope }: RightPanelComponentProps<TopicRightPanelScope>) {
+  return scope.assistantId ? (
+    <AssistantProfilePane
+      assistantId={scope.assistantId}
+      activeTopicId={scope.topicId}
+      onOpenTopic={scope.onOpenTopic}
+    />
+  ) : null
+}
+
 /** Stable capability declarations; catalog order is the fallback order. */
 const TRACE_PANE_ID = 'trace'
 const TOPIC_RESOURCE_PANE_CAPABILITY = createResourcePaneCapability<TopicRightPanelScope>()
@@ -171,11 +189,26 @@ const TOPIC_RIGHT_PANEL_CAPABILITIES = [
       canMaximize: true
     })
   },
-  TOPIC_TRACE_PANE_CAPABILITY
+  TOPIC_TRACE_PANE_CAPABILITY,
+  // Last, so it never becomes the fallback the sidebar shortcut opens; the avatars are its entry.
+  {
+    component: TopicProfileRightPanel,
+    widthPreset: 'profile',
+    resolve: (scope) => ({
+      id: PROFILE_PANE_ID,
+      instanceKey: `profile:assistant:${scope.assistantId ?? 'unavailable'}`,
+      title: scope.profileTitle,
+      readiness: scope.assistantId ? 'ready' : 'unavailable',
+      headerMode: 'content',
+      canMaximize: false
+    })
+  }
 ] satisfies readonly RightPanelCapability<TopicRightPanelScope>[]
 
 function TopicRightPaneProvider({
   children,
+  assistantId,
+  onOpenTopic,
   resourcePane,
   topicId,
   topicName,
@@ -201,15 +234,18 @@ function TopicRightPaneProvider({
   if (!storeRef.current) storeRef.current = createTopicBranchLiveStateStore()
   const scope = useMemo<TopicRightPanelScope>(
     () => ({
+      assistantId,
+      onOpenTopic,
       topicId,
       topicName,
       traceId,
       resourcePane: resourcePane ?? null,
       developerMode: enableDeveloperMode,
       branchTitle: t('chat.message.flow.title'),
+      profileTitle: t('chat.profile_pane.title'),
       traceTitle: t('trace.label')
     }),
-    [enableDeveloperMode, resourcePane, t, topicId, topicName, traceId]
+    [assistantId, enableDeveloperMode, onOpenTopic, resourcePane, t, topicId, topicName, traceId]
   )
 
   return (
@@ -228,7 +264,20 @@ function TopicRightPaneProvider({
 }
 
 function TopicRightPaneViewport({ onLocateMessage }: TopicRightPaneViewportCallbacks) {
-  const callbacks = useMemo<TopicRightPaneViewportCallbacks>(() => ({ onLocateMessage }), [onLocateMessage])
+  const branchActive = useOptionalRightPanelState()?.isActive('branch') ?? false
+  const [branchOpening, setBranchOpening] = useState({ active: branchActive, cycle: 0 })
+
+  if (branchOpening.active !== branchActive) {
+    setBranchOpening({
+      active: branchActive,
+      cycle: branchOpening.cycle + (branchActive ? 1 : 0)
+    })
+  }
+
+  const callbacks = useMemo<TopicRightPaneViewportValue>(
+    () => ({ onLocateMessage, branchOpenCycle: branchOpening.cycle }),
+    [onLocateMessage, branchOpening.cycle]
+  )
 
   return (
     <TopicRightPaneViewportContext value={callbacks}>

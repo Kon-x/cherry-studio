@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { setupTestDatabase } from '@test-helpers/db'
+import { seedSessionRoot, setupTestDatabase } from '@test-helpers/db'
 import { resolveMigrationsPath } from '@test-helpers/db/internal/migrationsPath'
 import { MockMainDbServiceUtils } from '@test-mocks/main/DbService'
 import Database from 'better-sqlite3'
@@ -13,7 +13,7 @@ import { application } from '@application'
 import { applyMigrations } from '@data/db/applyMigrations'
 import { agentTable } from '@data/db/schemas/agent'
 import { agentSessionTable } from '@data/db/schemas/agentSession'
-import { agentSessionMessageTable } from '@data/db/schemas/agentSessionMessage'
+import { agentSessionMessageTable, agentSessionMessagePartTable } from '@data/db/schemas/agentSessionMessage'
 import { agentWorkspaceTable } from '@data/db/schemas/agentWorkspace'
 import { aiUsageRecordTable } from '@data/db/schemas/aiUsageRecord'
 import { assistantTable } from '@data/db/schemas/assistant'
@@ -95,10 +95,21 @@ describe('retired feature data compatibility', () => {
       .insert(agentSessionMessageTable)
       .values({
         id: 'message',
+        parentId: seedSessionRoot(dbh.db, 'session'),
         sessionId: 'session',
         role: 'assistant',
         status: 'success',
-        data: { parts: [{ type: 'text', text: 'Retained history' }] }
+        data: {}
+      })
+      .run()
+    dbh.db
+      .insert(agentSessionMessagePartTable)
+      .values({
+        messageId: 'message',
+        sessionId: 'session',
+        seq: 0,
+        type: 'text',
+        payload: { type: 'text', text: 'Retained history' }
       })
       .run()
     dbh.db
@@ -177,9 +188,10 @@ describe('retired feature data compatibility', () => {
       const restored = drizzle({ client: restoredSqlite, casing: 'snake_case' })
       applyMigrations(restored, resolveMigrationsPath())
       MockMainDbServiceUtils.setDb(restored)
-      expect(restored.select().from(agentSessionMessageTable).all()[0].data.parts).toEqual([
-        { type: 'text', text: 'Retained history' }
-      ])
+      expect(restored.select().from(agentSessionMessagePartTable).all()[0].payload).toEqual({
+        type: 'text',
+        text: 'Retained history'
+      })
       expect(restored.select().from(agentWorkspaceTable).all()[0].path).toBe('/kept/workspace')
       expect(fileRefService.countByEntryIds(fileIds)).toEqual(
         new Map([

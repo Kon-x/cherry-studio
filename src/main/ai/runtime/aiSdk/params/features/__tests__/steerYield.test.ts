@@ -4,7 +4,7 @@ const hasPendingSteer = vi.fn()
 vi.mock('@application', () => ({
   application: { get: vi.fn(() => ({ hasPendingSteer })) }
 }))
-vi.mock('../../../../agentSession/topic', () => ({
+vi.mock('@shared/ai/agentSessionTopic', () => ({
   isAgentSessionTopic: (id: string) => id.startsWith('agent-session:')
 }))
 
@@ -26,10 +26,5 @@ describe('steerYieldFeature', () => {
 
     hasPendingSteer.mockReturnValue(true)
     expect(await condition({ steps: [] } as any)).toBe(true)
-    expect(hasPendingSteer).toHaveBeenCalledWith('topic-1')
-  })
-
-  it('contributes nothing for a topicless request', () => {
-    expect(steerYieldFeature.contributeStopConditions!(scope(undefined))).toEqual([])
   })
 })

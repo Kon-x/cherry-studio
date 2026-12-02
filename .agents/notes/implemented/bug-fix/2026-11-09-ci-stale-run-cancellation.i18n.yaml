@@ -1,0 +1,5 @@
+# Bilingual-pair consistency record (docs/dev/i18n/README.md).
+# After editing either side, update its counterpart and re-record with:
+#   pnpm docs:check-pairing --write .agents/notes/implemented/bug-fix/2026-11-09-ci-stale-run-cancellation.md
+2026-11-09-ci-stale-run-cancellation.md: ce0124293e3de8cf5a1570f14eba9b5dddfc76aa
+2026-11-09-ci-stale-run-cancellation.zh.md: c2561fe9c98268febdc5ae4256feb85b43cf1c71

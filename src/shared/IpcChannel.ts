@@ -9,8 +9,6 @@ export enum IpcChannel {
   App_HasWritePermission = 'app:has-write-permission',
   App_ResolvePath = 'app:resolve-path',
   App_IsPathInside = 'app:is-path-inside',
-  Application_PreventQuit = 'application:prevent-quit',
-  Application_AllowQuit = 'application:allow-quit',
   App_LogToMain = 'app:log-to-main',
   App_QuoteToMain = 'app:quote-to-main',
 
@@ -89,9 +87,6 @@ export enum IpcChannel {
   Backup_RestoreFromS3 = 'backup:restoreFromS3',
   Backup_ListS3Files = 'backup:listS3Files',
   Backup_DeleteS3File = 'backup:deleteS3File',
-
-  // zip
-  Zip_Decompress = 'zip:decompress',
 
   // system
   System_GetHostname = 'system:getHostname',

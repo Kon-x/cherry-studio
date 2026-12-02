@@ -11,6 +11,7 @@ import { useLanguageSync } from '@renderer/hooks/useLanguageSync'
 import useMacTransparentWindow from '@renderer/hooks/useMacTransparentWindow'
 import { useTopicAutoRenameSync } from '@renderer/hooks/useTopic'
 import { useWebSearchFallbackNotice } from '@renderer/hooks/useWebSearchFallbackNotice'
+import { useWheelZoom } from '@renderer/hooks/useWheelZoom'
 import { setDayjsLocale } from '@renderer/i18n/resolver'
 import { ipcApi, useIpcOn } from '@renderer/ipc'
 import { toast } from '@renderer/services/toast'
@@ -76,6 +77,7 @@ export function useWindowRuntime(): void {
   useCustomCss()
   useDayjsLocaleSync()
   useAppPathSnapshot()
+  useWheelZoom()
 
   // Root background (macOS vibrancy / transparent-window aware).
   useEffect(() => {
@@ -94,6 +96,7 @@ export function useWindowRuntime(): void {
     }
   })
 
+  // ESC exits fullscreen (all platforms), gated by the shortcut preference.
   useEffect(() => {
     let active = true
     const revision = fullscreenRevision.current

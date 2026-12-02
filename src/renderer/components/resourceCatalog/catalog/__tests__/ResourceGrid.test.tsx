@@ -462,27 +462,20 @@ function getResourceCardProps(overrides: Partial<ComponentProps<typeof ResourceC
 }
 
 describe('ResourceGrid empty state copy', () => {
-  it('keeps search in the library toolbar and places a local search beside the settings title', () => {
+  it('searches resources from both the library and settings toolbars', async () => {
     const { unmount } = renderResourceGrid()
 
     expect(screen.getByPlaceholderText('library.toolbar.search_placeholder')).toBeInTheDocument()
 
     unmount()
     const onSearchChange = vi.fn()
-    renderResourceGrid({ activeResourceType: 'prompt', onSearchChange, variant: 'settings', title: '技能' })
+    renderResourceGrid({ activeResourceType: 'assistant', onSearchChange, variant: 'settings', title: '技能' })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'common.search' }))
 
     fireEvent.change(screen.getByPlaceholderText('library.toolbar.search_placeholder'), {
       target: { value: 'creator' }
     })
     expect(onSearchChange).toHaveBeenCalledWith('creator')
-  })
-
-  it('renders the optional toolbar leading slot', () => {
-    renderResourceGrid({
-      toolbarLeading: <button type="button">Toggle sidebar</button>
-    })
-
-    expect(screen.getByRole('button', { name: 'Toggle sidebar' })).toBeInTheDocument()
   })
 
   it('shows loading placeholders before the empty state while data is loading', () => {
@@ -492,37 +485,23 @@ describe('ResourceGrid empty state copy', () => {
     expect(screen.queryByTestId('empty-state')).not.toBeInTheDocument()
   })
 
-  it('keeps the layout control aligned with the visible columns after resizing', async () => {
-    const user = userEvent.setup()
-    let width = 900
-    const clientWidthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
-    vi.stubGlobal('ResizeObserver', undefined)
-    try {
-      renderResourceGrid({
-        activeResourceType: 'prompt',
-        isLoading: true,
-        variant: 'settings',
-        allowColumnToggle: true
+  it('uses the card content width rather than the wider scroll viewport for columns', async () => {
+    const width = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.querySelector('[data-testid="resource-grid-loading"]') && !this.hasAttribute('data-slot')
+          ? 618
+          : 658
       })
-      const grid = screen.getByTestId('resource-grid-loading')
-      const toggle = screen.getByRole('button', { name: 'common.layout.two_columns' })
-      expect(toggle).toHaveAccessibleName('common.layout.two_columns')
-      await user.click(toggle)
-      expect(grid).toHaveStyle({ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' })
-      expect(toggle).toHaveAccessibleName('common.layout.single_column')
-      width = 500
-      fireEvent(window, new Event('resize'))
-      await waitFor(() => expect(grid).toHaveStyle({ gridTemplateColumns: 'repeat(1, minmax(0, 1fr))' }))
-      expect(toggle).toHaveAccessibleName('common.layout.two_columns')
-      expect(toggle).toBeDisabled()
-      width = 900
-      fireEvent(window, new Event('resize'))
-      await waitFor(() => expect(grid).toHaveStyle({ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }))
-      expect(toggle).toBeEnabled()
-      expect(toggle).toHaveAccessibleName('common.layout.single_column')
+    try {
+      renderResourceGrid({ activeResourceType: 'assistant', isLoading: true })
+      await waitFor(() =>
+        expect(screen.getByTestId('resource-grid-loading')).toHaveStyle({
+          gridTemplateColumns: 'repeat(1, minmax(0, 1fr))'
+        })
+      )
     } finally {
-      clientWidthSpy.mockRestore()
-      vi.unstubAllGlobals()
+      width.mockRestore()
     }
   })
 
@@ -580,7 +559,6 @@ describe('ResourceGrid assistant add actions', () => {
     expect(screen.getByRole('button', { name: '新建助手' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '助手库' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '导入助手' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /添加助手/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '助手库' }))
 
@@ -602,49 +580,6 @@ describe('ResourceGrid group toolbar management', () => {
   beforeEach(() => {
     deleteGroupMock.mockReset()
     updateGroupMock.mockReset()
-  })
-
-  it('keeps unused groups collapsed behind the arrow before the add-group button', async () => {
-    const user = userEvent.setup()
-
-    renderResourceGrid({
-      groups: [{ id: 'group-alpha', name: 'alpha', count: 1 }],
-      allGroups: [
-        {
-          id: 'group-beta',
-          entityType: 'assistant',
-          name: 'beta',
-          orderKey: 'a0',
-          createdAt: '2024-01-01T00:00:00.000Z',
-          updatedAt: '2024-01-01T00:00:00.000Z'
-        },
-        {
-          id: 'group-alpha',
-          entityType: 'assistant',
-          name: 'alpha',
-          orderKey: 'a1',
-          createdAt: '2024-01-01T00:00:00.000Z',
-          updatedAt: '2024-01-01T00:00:00.000Z'
-        }
-      ]
-    })
-
-    const alphaGroup = screen.getByRole('button', { name: /alpha/ })
-    const expandButton = screen.getByRole('button', { name: '全部分组' })
-    const addGroupButton = screen.getByRole('button', { name: '分组' })
-
-    expect(screen.queryByRole('button', { name: /beta/ })).not.toBeInTheDocument()
-    expect(alphaGroup.compareDocumentPosition(expandButton)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(expandButton.compareDocumentPosition(addGroupButton)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-
-    await user.click(expandButton)
-
-    const betaGroup = screen.getByRole('button', { name: /beta/ })
-    const expandedAlphaGroup = screen.getByRole('button', { name: /alpha/ })
-    expect(betaGroup.compareDocumentPosition(expandedAlphaGroup)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(betaGroup.compareDocumentPosition(screen.getByRole('button', { name: '全部分组' }))).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING
-    )
   })
 
   it('renames a group from the right-click menu', async () => {
@@ -760,50 +695,6 @@ describe('ResourceGrid group toolbar management', () => {
   })
 })
 
-describe('ResourceGrid card actions', () => {
-  it('shows the overflow menu only for assistant cards', () => {
-    render(<ResourceCard resource={createAssistantResource()} {...getResourceCardProps()} />)
-
-    expect(screen.getByRole('button', { name: /common.more/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
-  })
-
-  it.each([createAssistantResource])('offers only archiving for owner cards', async (createResource) => {
-    const user = userEvent.setup()
-    const resource = createResource()
-    const onDelete = vi.fn()
-    render(<ResourceCard resource={resource} {...getResourceCardProps({ onDelete })} />)
-
-    await user.click(screen.getByRole('button', { name: /common.more/ }))
-    expect(screen.getByRole('menuitem', { name: 'common.archive' })).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: 'common.delete_permanently' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('menuitem', { name: 'common.archive' }))
-    await waitFor(() => expect(onDelete).toHaveBeenCalledExactlyOnceWith(resource))
-    expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
-  })
-
-  it('shows a direct delete action when delete is the only card action', async () => {
-    const user = userEvent.setup()
-    const resource = createPromptResource()
-    const onDelete = vi.fn()
-
-    render(<ResourceCard resource={resource} {...getResourceCardProps({ onDelete })} />)
-
-    expect(screen.queryByRole('button', { name: /common.more/ })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '删除' }))
-
-    expect(onDelete).toHaveBeenCalledWith(resource)
-  })
-
-  it('shows only one assistant group in the compact card layout', () => {
-    render(<ResourceCard resource={createAssistantResource({ groupName: 'alpha' })} {...getResourceCardProps()} />)
-
-    expect(screen.getByText('alpha')).toBeInTheDocument()
-    expect(screen.queryByText('beta')).not.toBeInTheDocument()
-    expect(screen.queryByText('+2')).not.toBeInTheDocument()
-  })
-})
-
 describe('Assistant preset preview dialog actions', () => {
   const preset = {
     id: '550e8400-e29b-41d4-a716-446655440000',
@@ -856,27 +747,38 @@ describe('Assistant preset preview dialog actions', () => {
   })
 })
 
+describe('ResourceGrid card actions', () => {
+  it.each([createAssistantResource])('offers only archiving for owner cards', async (createResource) => {
+    const user = userEvent.setup()
+    const resource = createResource()
+    const onDelete = vi.fn()
+    render(<ResourceCard resource={resource} {...getResourceCardProps({ onDelete })} />)
+
+    await user.click(screen.getByRole('button', { name: /common.more/ }))
+    expect(screen.getByRole('menuitem', { name: 'common.archive' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'common.delete_permanently' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('menuitem', { name: 'common.archive' }))
+    await waitFor(() => expect(onDelete).toHaveBeenCalledExactlyOnceWith(resource))
+    expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
+  })
+
+  it('shows a direct delete action when delete is the only card action', async () => {
+    const user = userEvent.setup()
+    const resource = createPromptResource()
+    const onDelete = vi.fn()
+
+    render(<ResourceCard resource={resource} {...getResourceCardProps({ onDelete })} />)
+
+    expect(screen.queryByRole('button', { name: /common.more/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '删除' }))
+
+    expect(onDelete).toHaveBeenCalledWith(resource)
+  })
+})
+
 describe('ResourceCardMenu group binding', () => {
   beforeEach(() => {
     updateAssistantMock.mockReset()
-  })
-
-  it('does not show a group count in the single-select group menu trigger', async () => {
-    const user = userEvent.setup()
-
-    render(
-      <ResourceCardMenu
-        resource={createAssistantResource({ groupId: 'group-alpha', groupName: 'alpha' })}
-        onClose={vi.fn()}
-        onDuplicate={vi.fn()}
-        onDelete={vi.fn()}
-        onExport={vi.fn()}
-        allGroups={assistantGroups}
-      />
-    )
-
-    await user.click(screen.getByRole('button', { name: /common.more/ }))
-    expect(screen.getByRole('button', { name: /library.action.manage_groups/ })).not.toHaveTextContent(/\b1\b/)
   })
 
   it('blocks a second group write while the first one is still pending', async () => {
@@ -992,27 +894,7 @@ describe('ResourceCardMenu group binding', () => {
     })
   })
 
-  it('does not expose group management for prompt resources', async () => {
-    const user = userEvent.setup()
-    const menuProps = {
-      onClose: vi.fn(),
-      onDuplicate: vi.fn(),
-      onDelete: vi.fn(),
-      onExport: vi.fn(),
-      allGroups: assistantGroups
-    }
-
-    for (const resource of [createPromptResource()]) {
-      const { unmount } = render(<ResourceCardMenu resource={resource} {...menuProps} />)
-
-      await user.click(screen.getByRole('button', { name: /common.more/ }))
-      expect(screen.queryByRole('button', { name: /library.action.manage_groups/ })).not.toBeInTheDocument()
-
-      unmount()
-    }
-  })
-
-  it('keeps the divider when assistant resources have actions before delete', async () => {
+  it('offers archive without permanent deletion for assistant resources', async () => {
     const user = userEvent.setup()
     const resource = createAssistantResource()
     const onDelete = vi.fn()

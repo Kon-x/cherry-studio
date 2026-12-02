@@ -3,9 +3,11 @@ import { getToolName, isToolUIPart } from 'ai'
 
 import type { McpToolResponse, McpToolResponseStatus, NormalToolResponse } from '@renderer/types/mcpTool'
 import type { BaseTool, McpTool } from '@renderer/types/tool'
+import { type MessagePartRows, messagePartEntries } from '@renderer/utils/message/messagePartRows'
 import { extractOutputMetadata, isToolType, type ToolMetadata, type ToolType } from '@renderer/utils/message/toolOutput'
 import { GENERATE_IMAGE_TOOL_NAME } from '@shared/ai/builtinTools'
 import { parseFunctionCallToolName } from '@shared/ai/tools/mcpToolName'
+import { isDeferredToolOutput } from '@shared/ai/transport'
 import type { CherryMessagePart } from '@shared/data/types/message'
 
 import { isMetaToolName } from './meta/metaToolNames'
@@ -17,6 +19,7 @@ type ToolResponsePart = ToolUIPart<UITools> | DynamicToolUIPart
 export type ToolResponseLike = McpToolResponse | NormalToolResponse
 
 export interface ToolRenderItem {
+  part?: CherryMessagePart
   id: string
   toolResponse: ToolResponseLike
 }
@@ -25,11 +28,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/**
- * Canonical tool identity for a tool part: cherry-runtime parts (tagged via
- * `providerMetadata.cherry.transport`) map their runtime-native tool name onto the shared
- * `AgentToolsType` name; all other parts keep their wire name.
- */
 export function getCanonicalToolName(part: CherryMessagePart): string | undefined {
   if (!isToolUIPart(part)) return undefined
   return getToolName(part).trim() || undefined
@@ -150,7 +148,8 @@ export function normalizeToolErrorResponse(errorText: string): unknown {
 
 function normalizeErrorOutput(part: ToolResponsePart): unknown {
   if (part.state !== 'output-error') return undefined
-  return normalizeToolErrorResponse(part.errorText)
+  const deferred = part.resultProviderMetadata?.cherry?.deferredToolOutput
+  return isDeferredToolOutput(deferred) ? deferred : normalizeToolErrorResponse(part.errorText)
 }
 
 export function buildToolResponseFromPart(part: CherryMessagePart, fallbackId?: string): ToolResponseLike | null {
@@ -213,12 +212,6 @@ export function buildToolResponseFromPart(part: CherryMessagePart, fallbackId?: 
   return normalResponse
 }
 
-export function buildToolRenderItemFromPart(part: CherryMessagePart, id: string): ToolRenderItem | null {
-  const toolResponse = buildToolResponseFromPart(part, id)
-  if (!toolResponse) return null
-  return { id, toolResponse }
-}
-
 /** Matched `ToolUIPart` plus decoded approval fields. */
 export type ToolApprovalMatch = {
   part: CherryMessagePart
@@ -235,11 +228,11 @@ export type ToolApprovalMatch = {
  * source of truth for approval state after the message-parts migration.
  */
 export function findToolPartByCallId(
-  partsMap: Record<string, CherryMessagePart[]> | null | undefined,
+  partsMap: MessagePartRows | null | undefined,
   toolCallId: string | undefined
 ): ToolApprovalMatch | null {
   if (!partsMap || !toolCallId) return null
-  for (const [messageId, parts] of Object.entries(partsMap)) {
+  for (const [messageId, parts] of messagePartEntries(partsMap)) {
     for (const part of parts) {
       if (!isToolUIPart(part as UIMessagePart<UIDataTypes, UITools>)) continue
       const p = part as unknown as ToolResponsePart
@@ -260,7 +253,7 @@ export function findToolPartByCallId(
 }
 
 export function isToolPartAwaitingApproval(
-  partsMap: Record<string, CherryMessagePart[]> | null | undefined,
+  partsMap: MessagePartRows | null | undefined,
   toolCallId: string | undefined
 ): boolean {
   return findToolPartByCallId(partsMap, toolCallId)?.state === APPROVAL_REQUESTED

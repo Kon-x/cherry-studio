@@ -18,7 +18,7 @@ sources:
 
 BinaryManager is for a single CLI executable that mise can install (`npm:`, `pipx:`, `github:`, mise registry, and so on). It is not for multi-file server packages, hardware detection, generated configuration, or data/model downloads. Those remain with their domain service.
 
-Examples in scope: `uv`, `bun`, `ripgrep`, `gh`, and npm/pipx CLI tools. The bundled `mise` executable is internal infrastructure, not a user-facing managed tool.
+Managed mise examples in scope: `uv`, `bun`, `ripgrep`, `gh`, and npm/pipx CLI tools. The bundled `mise` executable is internal infrastructure, not a user-facing managed tool.
 
 ## Tool definitions and runtime facts
 
@@ -96,6 +96,13 @@ Runtime dependencies have one extra rule. If an existing `node` or `python` shim
 
 Removing a runtime is guarded symmetrically. Under the mutation lock, removal of a `node` runtime is rejected while any installed `npm:` tool remains, and a `python` runtime while any installed `pipx:` tool remains — those package tools depend on the runtime's interpreter, so pulling it would strand them. The rejection names the blocking tools; the check reuses the install-side backend→runtime map (npm→node, pipx→python) rather than a dependency graph. The `pipx` half of that guard now covers only tools an earlier Cherry version installed: their virtual environments were built against mise's Python and still bind to it, while a tool installed since gets the Cherry-provisioned interpreter below and does not.
 
+### Download cache cleanup
+
+Settings → Data → Clear Cache includes mise's dedicated cache, the isolated npm content cache and
+aube's package metadata cache under App cache. When a tool mutation is active, cleanup skips those
+directories and reports a partial result. Installed tools, aube's shared dependencies and uv caches
+stay available to their consumers.
+
 ### Python for the pipx backend
 
 On macOS, isolated install/management subprocesses set `UV_CACHE_DIR` to the registered `feature.binary.data.uv_cache` only when `XDG_CACHE_HOME` contains whitespace and the registered candidate does not. The candidate is `CHERRY_HOME/cache/uv/<sha256(resolve(userData))>`, separating profiles without copying spaced profile names into the cache leaf. This install-only exception keeps uv's sdist build directories out of a spaced cache path; installed-tool execution receives no injected override. If the candidate also contains whitespace, the existing environment stays unchanged without a fallback, so space-containing homes or development roots remain a limitation.
@@ -158,13 +165,13 @@ Fixed npm presets that require lifecycle scripts must list the exact packages in
 
 To ship a bundled executable, add its platform download/checksum definition to `scripts/download-binaries.js` and its executable names/version marker to `BUNDLED_TOOLS` in `src/main/services/binaryManager/BinaryManager.ts`. Both entries are required: one supplies the artifact and the other makes extraction and snapshot availability aware of it.
 
-`scripts/download-binaries.js` fills `resources/binaries/<platform>-<arch>/`, which is what the app extracts from at boot. During packaging (`before-pack.js` passes `--packaging`) it downloads there directly.
+`scripts/download-binaries.js` fills `resources/binaries/<platform>-<arch>/`, which is what the app extracts from at boot. During packaging (`before-pack.js` passes `--packaging`) it prepares private output from verified original assets, with bounded concurrent downloads and a separate asset cache. The [packaging hook reference](../../../../scripts/packaging/README.md) owns that build-time cache interface.
 
-A dev run instead downloads into a cache shared by every worktree of the checkout, at `<git-common-dir>/cherry-binaries/<platform>-<arch>/<tool>/<version>/`, and hard-links from it into `resources/binaries/` — so a second worktree costs links rather than a repeat download, and the runtime still reads the one path it always did. The version is part of the cache path, so two worktrees on branches with different tool versions each keep their own copy instead of overwriting each other. Version markers live only in the bundle, written per worktree; the cache holds binaries alone.
+A dev run downloads into a cache shared by every worktree of the checkout, at `<git-common-dir>/cherry-binaries/<platform>-<arch>/<tool>/<version>/`, and hard-links from it into `resources/binaries/` — so a second worktree costs links rather than a repeat download, and the runtime still reads the one path it always did. The version is part of the cache path, so two worktrees on branches with different tool versions each keep their own copy instead of overwriting each other. Version markers live only in the bundle, written per worktree; the cache holds binaries alone.
 
-Downloads stage under `.staging-<checkout-id>/` and are renamed into place only after their checksum passes, which keeps concurrent worktrees off each other's files and lets an interrupted transfer resume on the next run. Cache-internal entries (`.staging-*`, `.retired-*`) are never mirrored into a worktree, and `verifyBundledBinaries` refuses to package a bundle containing any.
+Development downloads stage under `.staging-<checkout-id>/` and are renamed into place only after their checksum passes, which keeps concurrent worktrees off each other's files and lets an interrupted transfer resume on the next run. Cache-internal entries (`.staging-*`, `.retired-*`) are never mirrored into a worktree, and `verifyBundledBinaries` refuses to package a bundle containing any.
 
-The cache reclaims itself: a version whose files are hard-linked into some worktree has a link count above one, so anything left at one link and untouched for two weeks is deleted at the end of a run. The sweep covers every platform in the cache, not only the one being built, since running the script for another platform leaves a tree nothing else would visit. Deleting `<git-common-dir>/cherry-binaries/` by hand is always safe — the next run re-downloads what it needs, and `git clean` does not reach inside `.git/`.
+The development cache reclaims itself: a version whose files are hard-linked into some worktree has a link count above one, so anything left at one link and untouched for two weeks is deleted at the end of a run. The sweep covers every platform in the cache, not only the one being built, since running the script for another platform leaves a tree nothing else would visit. Deleting `<git-common-dir>/cherry-binaries/` by hand is always safe — the next run re-downloads what it needs, and `git clean` does not reach inside `.git/`.
 
 ## Consuming a tool
 
