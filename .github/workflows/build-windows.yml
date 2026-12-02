@@ -86,7 +86,7 @@ jobs:
         run: pnpm config set store-dir '${{ runner.temp }}/pnpm-store'
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --config.package-import-method=copy
 
       - name: Discover Electron tests
         run: pnpm exec playwright test --list
