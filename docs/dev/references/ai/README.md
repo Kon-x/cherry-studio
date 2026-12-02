@@ -26,6 +26,7 @@ calls, AI SDK chat execution, and the renderer transport that connects to them.
 | Document | What it covers |
 |---|---|
 | [Agent Loop](./agent-loop.md) | Main-process `Agent.stream()`: single-pass stream, hook composition, observer pattern, error/abort semantics |
+| [MCP Skills Client](./mcp-skills-client.md) | MCP Skills metadata discovery, manifest validation, and server settings |
 | [Params Pipeline](./params-pipeline.md) | `buildAgentParams` + `RequestFeature` model: how capabilities, plugins, tools, and provider-specific quirks are composed |
 | [Tool Registry](./tool-registry.md) | Built-in web/knowledge/file/image/MCP-resource tools, selected MCP tools, meta-tools, and deferred exposition |
 | [Chat Attachments](./chat-attachments.md) | How attached files reach the model: native file parts when supported, capped extracted text otherwise, `read_file` for overflow paging |
@@ -39,8 +40,8 @@ calls, AI SDK chat execution, and the renderer transport that connects to them.
 
 | Document | What it covers |
 |---|---|
-| [IPC Transport](./ipc-transport.md) | Commands, dispatch results, root/child projection subscriptions and topic-status mirror |
-| [Execution Overlay](./execution-overlay.md) | Shared message snapshots/patches, bounded reconnect recovery, independent child views and root DB handoff |
+| [IPC Transport](./ipc-transport.md) | Commands, dispatch results, topic projection subscriptions and topic-status mirror |
+| [Execution Overlay](./execution-overlay.md) | Shared message snapshots/patches, bounded reconnect recovery, topic views and DB handoff |
 | [Text Translation](./translation.md) | `translate.open` prompt streams, renderer-owned result handling, and Home `data-translation` persistence |
 | [Tool Approval](./tool-approval.md) | Approval registry, Main-as-writer model, persistent decisions, `useToolApproval` hook |
 

@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ResourceItem } from '@renderer/types/resourceCatalog'
@@ -54,9 +56,15 @@ vi.mock('@cherrystudio/ui', async (importOriginal) => ({
 vi.mock('@renderer/components/resourceCatalog/dialogs/create', () => {
   dialogImplementationsLoadedMock('create')
   return {
-    ResourceCreateWizard: (props: { kind: string; open: boolean }) => {
+    ResourceCreateWizard: (props: { kind: string; open: boolean; onStartConversation: (id: string) => void }) => {
       resourceCreateWizardMock(props)
-      return props.open ? <div data-kind={props.kind} data-testid="resource-create-wizard" /> : null
+      return props.open ? (
+        <div data-kind={props.kind} data-testid="resource-create-wizard">
+          <button type="button" onClick={() => props.onStartConversation('created-id')}>
+            start conversation
+          </button>
+        </div>
+      ) : null
     }
   }
 })
@@ -204,5 +212,22 @@ describe('ResourceCatalogView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
 
     expect(refetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('opens the batch export dialog on the first toolbar click through the lazy host', async () => {
+    const user = userEvent.setup()
+    resourceCatalogControllerMock.mockImplementation(function useExportController() {
+      const [open, setOpen] = useState(false)
+      const controller = createController()
+      return {
+        ...controller,
+        gridProps: { ...controller.gridProps, onExportAssistants: () => setOpen(true) },
+        dialogs: { ...controller.dialogs, assistantExportOpen: open, handleAssistantExportOpenChange: setOpen }
+      }
+    })
+    render(<ResourceCatalogView resourceType="assistant" />)
+    expect(screen.queryByRole('dialog', { name: 'Export Assistants' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Export' }))
+    expect(await screen.findByRole('dialog', { name: 'Export Assistants' })).toBeInTheDocument()
   })
 })

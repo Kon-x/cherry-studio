@@ -14,7 +14,6 @@ export {
 export type {
   ActiveStream,
   AiStreamSource,
-  MessageStreamEvent,
   AiStreamAttachRequest,
   AiStreamAttachResponse,
   AiStreamDetachRequest,
@@ -32,3 +31,5 @@ export type {
   StreamPausedResult
 } from './types'
 export type { MainDispatchRequest } from './context/dispatch'
+
+export { persistentChatContextProvider } from './context/PersistentChatContextProvider'

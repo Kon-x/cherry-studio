@@ -18,9 +18,6 @@ const routeTitleKeys: Record<string, string> = {
   '/settings': 'title.settings'
 }
 
-// Paintings sub-routes use the section title because their provider comes from preferences.
-const autoLocalizableBasePaths = new Set(['/app/paintings'])
-
 /**
  * Get the base path for route matching
  * For /app/* routes, returns first two segments (e.g., '/app/chat')
@@ -92,13 +89,4 @@ const PAGE_TITLED_ROUTE_BASE_PATHS = new Set(['/app/chat'])
 export function isPageTitledRoute(url: string): boolean {
   const pathname = pathnameOf(url)
   return PAGE_TITLED_ROUTE_BASE_PATHS.has(getBasePath(pathname))
-}
-
-/**
- * True when TabsContext can safely refresh the title from the route's default
- * i18n key after language changes.
- */
-export function shouldAutoLocalizeRouteTitle(url: string): boolean {
-  const pathname = pathnameOf(url)
-  return isTopLevelRoute(url) || pathname.startsWith('/settings') || autoLocalizableBasePaths.has(getBasePath(pathname))
 }

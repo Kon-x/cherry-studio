@@ -3,7 +3,7 @@
   "documents": [
     {
       "path": "docs/dev/contrib/app-upgrade.md",
-      "sources": ["dev-app-update.yml","electron-builder.yml","resources/cherry-studio/release-history.json","src/main/services/AppUpdaterService.ts"]
+      "sources": [".github/workflows/build-windows.yml","dev-app-update.yml","electron-builder.yml","resources/cherry-studio/release-history.json","src/main/services/AppUpdaterService.ts"]
     },
     {
       "path": "docs/dev/contrib/feishu-notify.md",
@@ -15,7 +15,7 @@
     },
     {
       "path": "docs/dev/references/ai/adapter-family.md",
-      "sources": ["packages/provider-registry/data/providers.json","packages/provider-registry/src/providers/new-api.ts","packages/provider-registry/src/registry-utils.ts","src/main/ai/provider/custom/wire/wireProfile.ts","src/main/ai/provider/endpoint.ts","src/main/data/migration/v2/migrators/mappings/ProviderModelMappings.ts"]
+      "sources": ["packages/provider-registry/data/providers.json","packages/provider-registry/src/providers/new-api.ts","packages/provider-registry/src/registry-utils.ts","src/main/ai/provider/custom/wire/wireProfile.ts","src/main/ai/provider/endpoint.ts"]
     },
     {
       "path": "docs/dev/references/ai/agent-loop.md",
@@ -23,7 +23,7 @@
     },
     {
       "path": "docs/dev/references/ai/ai-usage-records.md",
-      "sources": ["src/main/ai/hooks/billingHook.ts","src/main/ai/utils/usageCapture.ts","src/main/data/db/schemas/aiUsageRecord.ts","src/main/data/services/AiUsageRecordService.ts","src/renderer/pages/settings/ProviderSettings/BillingSettings/BillingPreview.tsx","src/shared/data/types/providerBilling.ts","src/shared/utils/providerBilling.ts","src/shared/utils/usagePricing.ts"]
+      "sources": ["src/main/ai/hooks/billingHook.ts","src/main/ai/utils/usageCapture.ts","src/main/data/db/schemas/aiUsageRecord.ts","src/main/data/services/AiUsageRecordService.ts","src/renderer/pages/settings/ProviderSettings/BillingSettings/BillingPreview.tsx","src/renderer/pages/settings/UsageSettings","src/shared/ai/localAgentUsage.ts","src/shared/data/types/providerBilling.ts","src/shared/utils/providerBilling.ts","src/shared/utils/providerBillingDefaults.ts","src/shared/utils/usagePricing.ts"]
     },
     {
       "path": "docs/dev/references/ai/chat-attachments.md",
@@ -35,19 +35,23 @@
     },
     {
       "path": "docs/dev/references/ai/execution-overlay.md",
-      "sources": ["src/main/ai/messages/MessageProjection.ts","src/main/ai/messages/ProjectionSubscriptions.ts","src/main/ai/streamManager/TopicMessageProjection.ts","src/renderer/hooks/useExecutionOverlay.ts","src/renderer/services/aiTransport/ExecutionStreamOverlayService.ts","src/renderer/services/aiTransport/MessageProjectionService.ts","src/shared/ai/messageProjection.ts"]
+      "sources": ["src/main/ai/messages/AcceptedToolResults.ts","src/main/ai/messages/MessageProjection.ts","src/main/ai/messages/ProjectionSubscriptions.ts","src/main/ai/streamManager/TopicMessageProjection.ts","src/renderer/hooks/useHistoryReplies.ts","src/renderer/hooks/useStreamCommands.ts","src/renderer/hooks/useTopicCompletion.ts","src/renderer/hooks/useTopicSpeech.ts","src/renderer/services/aiTransport/MessageProjectionService.ts","src/shared/ai/messageProjection.ts"]
     },
     {
       "path": "docs/dev/references/ai/image-generation-parameters.md",
-      "sources": ["packages/provider-registry/src/schemas/imageParamCatalog.ts","src/main/ai/provider/custom/tasks/imageGenerationJobHandler.ts","src/main/ai/provider/custom/wire/wireProfile.ts","src/renderer/pages/paintings"]
+      "sources": ["packages/provider-registry/src/creators/bytedance.ts","packages/provider-registry/src/schemas/imageParamCatalog.ts","src/main/ai/AiService.ts","src/main/ai/provider/custom/tasks/imageGenerationJobHandler.ts","src/main/ai/provider/custom/wire/wireProfile.ts","src/renderer/pages/paintings","src/shared/ai/seedreamImageContract.ts"]
     },
     {
       "path": "docs/dev/references/ai/ipc-transport.md",
-      "sources": ["src/main/ipc/handlers/ai.ts","src/renderer/hooks/useStreamCommands.ts","src/renderer/services/aiTransport/MessageProjectionService.ts","src/renderer/services/aiTransport/StreamDispatchService.ts","src/shared/ipc/schemas/ai.ts"]
+      "sources": ["src/main/ai/messages/toolResultRead.ts","src/main/ipc/handlers/ai.ts","src/renderer/hooks/useStreamCommands.ts","src/renderer/hooks/useToolResult.ts","src/renderer/services/aiTransport/MessageProjectionService.ts","src/renderer/services/aiTransport/StreamDispatchService.ts","src/renderer/services/aiTransport/ToolResultService.ts","src/shared/ai/transport/stream.ts","src/shared/ipc/schemas/ai.ts"]
     },
     {
       "path": "docs/dev/references/ai/local-models.md",
       "sources": ["src/main/ai/localModel","src/renderer/hooks/useLocalModel.ts","src/shared/data/cache/cacheSchemas.ts","src/shared/data/presets/localModel.ts","src/shared/ipc/schemas/localModel.ts"]
+    },
+    {
+      "path": "docs/dev/references/ai/mcp-skills-client.md",
+      "sources": ["src/main/ai/mcp/connections/ClientMcpConnection.ts","src/main/ai/mcp/mcpSkillContent.ts","src/renderer/hooks/useMcpSkills.ts","src/renderer/pages/settings/McpSettings/McpSkill.tsx","src/shared/types/mcpSkills.ts"]
     },
     {
       "path": "docs/dev/references/ai/model-retry.md",
@@ -59,7 +63,7 @@
     },
     {
       "path": "docs/dev/references/ai/params-pipeline.md",
-      "sources": ["src/main/ai/runtime/aiSdk/params/buildAgentParams.ts","src/main/ai/runtime/aiSdk/params/feature.ts","src/main/ai/runtime/aiSdk/params/features/internalFeatures.ts","src/main/ai/runtime/aiSdk/params/features/qwenAnthropicWebTools.ts"]
+      "sources": ["src/main/ai/runtime/aiSdk/params/buildAgentParams.ts","src/main/ai/runtime/aiSdk/params/feature.ts","src/main/ai/runtime/aiSdk/params/features/anthropicThinkingBinding.ts","src/main/ai/runtime/aiSdk/params/features/conversationStateReplay.ts","src/main/ai/runtime/aiSdk/params/features/geminiHistorySignatureReplay.ts","src/main/ai/runtime/aiSdk/params/features/internalFeatures.ts","src/main/ai/runtime/aiSdk/params/features/openrouterReasoning.ts","src/main/ai/runtime/aiSdk/params/features/providerStateReplay.ts","src/main/ai/runtime/aiSdk/params/features/qwenAnthropicWebTools.ts","src/main/ai/runtime/aiSdk/params/features/toolSchemaCompatibility.ts","src/main/ai/utils/modelParameters.ts"]
     },
     {
       "path": "docs/dev/references/ai/provider-resolution.md",
@@ -79,7 +83,7 @@
     },
     {
       "path": "docs/dev/references/ai/tool-approval.md",
-      "sources": ["src/main/ai/AiService.ts","src/main/ipc/handlers/ai.ts","src/renderer/components/chat/messages/tools/hooks/useToolApproval.ts","src/renderer/hooks/useToolApprovalBridge.ts"]
+      "sources": ["src/main/ai/AiService.ts","src/main/ai/mcp/McpRuntimeService.ts","src/main/ai/mcp/connections/ClientMcpConnection.ts","src/main/ai/mcp/connections/ExternalMcpConnection.ts","src/main/ai/mcp/mcpRequestOptions.ts","src/main/ai/tools/adapters/aiSdk/mcp/mcpTools.ts","src/main/ai/tools/adapters/aiSdk/meta/toolInvoke.ts","src/main/data/services/MessageService.ts","src/main/ipc/handlers/ai.ts","src/renderer/components/chat/messages/tools/hooks/useToolApproval.ts","src/renderer/pages/home/hooks/useToolApprovalBridge.ts","src/shared/ipc/schemas/ai.ts"]
     },
     {
       "path": "docs/dev/references/ai/tool-registry.md",
@@ -87,7 +91,7 @@
     },
     {
       "path": "docs/dev/references/ai/translation.md",
-      "sources": ["src/main/ipc/handlers/translate.ts","src/main/services/translate/translateService.ts","src/renderer/pages/home/messages/homeMessageListAdapter.tsx","src/renderer/pages/translate/TranslateSettings.tsx","src/renderer/pages/translate/useTranslateReasoningEffort.ts","src/renderer/utils/translate/translateText.ts","src/shared/data/preference/preferenceSchemas.ts","src/shared/ipc/schemas/translate.ts"]
+      "sources": ["src/main/ipc/handlers/translate.ts","src/main/services/translate/translateService.ts","src/renderer/components/translate/TranslateSettings.tsx","src/renderer/components/translate/useTranslateReasoningEffort.ts","src/renderer/pages/home/messages/homeMessageListAdapter.tsx","src/renderer/utils/translate/translateText.ts","src/shared/data/preference/preferenceSchemas.ts","src/shared/ipc/schemas/translate.ts"]
     },
     {
       "path": "docs/dev/references/architecture/main-process.md",
@@ -127,7 +131,7 @@
     },
     {
       "path": "docs/dev/references/chat/README.md",
-      "sources": ["src/main/data/services/MessageService.ts","src/renderer/components/chat","src/renderer/components/composer","src/renderer/pages/home/messages"]
+      "sources": ["packages/aiCore/src/contextOverflow.ts","packages/aiCore/src/core/context","scripts/data-classify/data/target-key-definitions.json","src/main/ai/constants.ts","src/main/ai/contextBuild","src/main/ai/messages/attachmentBudget.ts","src/main/ai/messages/attachmentRouting.ts","src/main/ai/runtime/aiSdk/params/features/contextBuild.ts","src/main/ai/runtime/aiSdk/params/features/contextOverflowRecovery.ts","src/main/ai/runtime/aiSdk/params/features/inLoopCompaction.ts","src/main/ai/streamManager/context/PersistentChatContextProvider.ts","src/main/ai/streamManager/persistence/trimToolOutputs.ts","src/main/data/services/MessageService.ts","src/main/data/services/ModelService.ts","src/renderer/components/chat","src/renderer/components/composer","src/renderer/pages/home/hooks/useChatWriteActions.ts","src/renderer/pages/home/messages","src/renderer/pages/home/useChatRuntimeState.ts","src/renderer/utils/errorToast.ts","src/shared/data/preference/preferenceSchemas.ts","src/shared/data/types/assistant.ts","src/shared/data/types/contextSettings.ts","src/shared/data/types/model.ts","src/shared/utils/contextSettings.ts","src/shared/utils/errorCategory.ts"]
     },
     {
       "path": "docs/dev/references/command/command-usage.md",
@@ -147,7 +151,7 @@
     },
     {
       "path": "docs/dev/references/components/image-preview.md",
-      "sources": ["packages/ui/src/lib/mermaid","src/renderer/components/Preview","src/renderer/services/MermaidRenderService.ts","src/renderer/workers/mermaid.worker.ts"]
+      "sources": ["packages/ui/src/lib/mermaid","src/renderer/components/Preview","src/renderer/services/MermaidRenderService.ts","src/renderer/services/PlantUmlRenderService.ts","src/renderer/workers/mermaid.worker.ts","src/renderer/workers/plantUml.worker.ts"]
     },
     {
       "path": "docs/dev/references/components/README.md",
@@ -167,7 +171,7 @@
     },
     {
       "path": "docs/dev/references/data/app-state-overview.md",
-      "sources": ["src/main/data/db/schemas/appState.ts","src/main/data/db/seeding/SeedRunner.ts","src/main/data/migration/v2/core/MigrationEngine.ts","src/main/data/services/ProviderService.ts","src/main/services/file/tasks/contentMetadataGeneration.ts"]
+      "sources": ["src/main/data/db/schemas/appState.ts","src/main/data/db/seeding/SeedRunner.ts","src/main/data/migration/migrationStatus.ts","src/main/data/services/importedSessionHistory.ts","src/main/services/file/tasks/contentMetadataGeneration.ts"]
     },
     {
       "path": "docs/dev/references/data/best-practice-default-values-and-nullability.md",
@@ -247,7 +251,7 @@
     },
     {
       "path": "docs/dev/references/data/v2-migration-guide.md",
-      "sources": ["src/main/data/migration/v2","src/shared/data/migration/v2"]
+      "sources": ["src/main/core/preboot/legacyUpgradeGate.ts","src/main/data/migration"]
     },
     {
       "path": "docs/dev/references/diagnostics/README.md",
@@ -259,11 +263,11 @@
     },
     {
       "path": "docs/dev/references/file/directory-tree.md",
-      "sources": ["src/main/services/file/tree","src/main/services/file/watcher.ts","src/renderer/hooks/useDirectoryTree.ts","src/shared/ipc/schemas/file.ts","src/shared/utils/file/tree.ts"]
+      "sources": ["src/main/services/file/observation","src/main/services/file/tree","src/main/services/file/watcher.ts","src/renderer/hooks/useDirectoryTree.ts","src/renderer/services/DirectoryTreeSession.ts","src/shared/ipc/schemas/file.ts","src/shared/utils/file/tree.ts"]
     },
     {
       "path": "docs/dev/references/file/file-editing.md",
-      "sources": ["src/main/services/file/FileEditService.ts","src/renderer/components/FileEditSessionProvider.tsx","src/renderer/hooks/useFileEditSession.ts","src/renderer/services/fileEdit","src/shared/ipc/schemas/fileEdit.ts"]
+      "sources": ["src/main/services/file/FileEditService.ts","src/renderer/components/FileEditSessionProvider.tsx","src/renderer/hooks/useFileEditSession.ts","src/renderer/hooks/useFileSize.ts","src/renderer/services/fileEdit","src/renderer/services/fileObservation","src/shared/ipc/schemas/fileEdit.ts"]
     },
     {
       "path": "docs/dev/references/file/file-entry-cleanup.md",
@@ -272,6 +276,10 @@
     {
       "path": "docs/dev/references/file/file-manager-architecture.md",
       "sources": ["src/main/data/db/schemas/file.ts","src/main/data/services/FileEntryService.ts","src/main/data/services/FileRefService.ts","src/main/services/file","src/shared/data/types/file.ts"]
+    },
+    {
+      "path": "docs/dev/references/file/file-observation.md",
+      "sources": ["src/main/ipc/handlers/fileObservation.ts","src/main/services/file/nativeWatcher.ts","src/main/services/file/observation","src/main/services/file/watcher.ts","src/main/services/file/watcherProtocol.ts","src/main/services/file/watcherWorker.ts","src/renderer/hooks/useFileObservation.ts","src/renderer/services/fileObservation","src/shared/ipc/schemas/fileObservation.ts"]
     },
     {
       "path": "docs/dev/references/file/fuzzy-search.md",
@@ -287,7 +295,7 @@
     },
     {
       "path": "docs/dev/references/i18n/README.md",
-      "sources": ["scripts/i18n-glossary.json","scripts/i18n-sync.ts","src/main/i18n/locales","src/renderer/i18n"]
+      "sources": ["scripts/i18n-check.ts","scripts/i18n-glossary.json","scripts/i18n-key-format.ts","scripts/i18n-plurals.ts","scripts/i18n-sync.ts","src/main/i18n/locales","src/renderer/i18n"]
     },
     {
       "path": "docs/dev/references/ipc/ipc-migration-guide.md",
@@ -335,7 +343,7 @@
     },
     {
       "path": "docs/dev/references/knowledge/experiment/knowledge-technical-design.md",
-      "sources": ["src/main/data/db/schemas/knowledge.ts","src/main/data/migration/v2/migrators/KnowledgeVectorMigrator.ts","src/main/features/knowledge/pathStorage.ts","src/main/features/knowledge/pipeline/vectorstore/indexStore","src/main/features/knowledge/query"]
+      "sources": ["src/main/data/db/schemas/knowledge.ts","src/main/features/knowledge/pathStorage.ts","src/main/features/knowledge/pipeline/vectorstore/indexStore","src/main/features/knowledge/query"]
     },
     {
       "path": "docs/dev/references/knowledge/knowledge-service.md",
@@ -379,7 +387,7 @@
     },
     {
       "path": "docs/dev/references/logging/README.md",
-      "sources": ["src/main/core/logger/LoggerService.ts","src/main/services/SentryLogService.ts","src/main/services/sentry.ts","src/renderer/services/LoggerService.ts","src/renderer/services/sentry.ts","src/shared/utils/sentry.ts"]
+      "sources": ["src/main/ai/errorReporting.ts","src/main/ai/mcp/failureFacts.ts","src/main/ai/runtime/aiSdk/failureFacts.ts","src/main/ai/utils/customFetch.ts","src/main/core/logger/LoggerService.ts","src/main/core/logger/logFailure.ts","src/main/core/preboot/legacyUpgradeGate.ts","src/main/data/failureFacts.ts","src/main/ipc/handlers/file.ts","src/main/services/errorReporting/ErrorReportingService.ts","src/main/services/errorReporting/sentry.ts","src/main/services/file/FileEditService.ts","src/main/services/file/failureFacts.ts","src/main/services/file/internal/content","src/main/services/file/internal/entry/rename.ts","src/main/services/file/system.ts","src/main/services/remoteStorage/failureFacts.ts","src/renderer/services/LoggerService.ts","src/renderer/services/sentry.ts","src/shared/utils/sentry.ts"]
     },
     {
       "path": "docs/dev/references/memory/overview.md",
@@ -391,7 +399,7 @@
     },
     {
       "path": "docs/dev/references/provider-model/provider-registry.md",
-      "sources": ["packages/provider-registry","src/main/data/db/seeding","src/main/data/services/ModelService.ts","src/main/data/services/ProviderRegistryService.ts","src/main/data/services/ProviderService.ts"]
+      "sources": ["packages/provider-registry","src/main/data/db/seeding","src/main/data/services/ModelService.ts","src/main/data/services/ProviderRegistryService.ts","src/main/services/CherryInModelSyncService.ts"]
     },
     {
       "path": "docs/dev/references/provider-model/README.md",

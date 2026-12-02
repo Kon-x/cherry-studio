@@ -39,6 +39,14 @@ for (const relativePath of [
   'src/main/ai/agentSession',
   'src/main/ai/agents',
   'src/main/ai/skills',
+  'src/main/ai/bridges',
+  'src/main/ai/auth',
+  'src/main/ai/provider/AgentProvider.ts',
+  'src/main/ai/observability/adapters/pi',
+  'src/main/services/codeCli',
+  'src/main/services/deepSeekHarness',
+  'src/main/services/conversationImport',
+  'src/shared/utils/cliConfig',
   'src/main/ai/runtime/claudeCode',
   'src/main/ai/runtime/pi',
   'src/main/ai/runtime/dsh',
@@ -111,7 +119,12 @@ const removedServices = [
   'ComputerUseService',
   'AutomationService',
   'AutomationReplService',
-  'DoctorAgentService'
+  'DoctorAgentService',
+  'AgentRuntimeService',
+  'AgentProviderService',
+  'ConversationImportService',
+  'OpenClawService',
+  'HermesService'
 ]
 const sourceFiles = listFiles('src').filter((file) => /\.[cm]?[jt]sx?$/.test(file) && !file.includes('/__tests__/'))
 for (const file of sourceFiles) {

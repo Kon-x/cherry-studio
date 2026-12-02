@@ -1,0 +1,72 @@
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import ts from 'typescript'
+import { expect, it } from 'vitest'
+
+it('restricts the installed live writers and selectors while permitting recovery in its own method', () => {
+  const root = fileURLToPath(new URL('../../../', import.meta.url))
+  const directory = mkdtempSync(join(tmpdir(), 'cherry-projection-lint-'))
+  const files = {
+    'src/main/ai/messages/MessageProjection.ts':
+      'export class Projection { queuePart() { return this.helper() } helper() { return this.snapshot() } publishParts() {} recover() { return this.snapshot() } }',
+    'src/main/ai/streamManager/TopicMessageProjection.ts':
+      'export class Topic { relayAgentPart() { return this.owner.readMessage() } }',
+    'src/renderer/hooks/useHistoryRowUpdates.ts': 'export function update(row) { return row.mutate() }',
+    'src/renderer/hooks/useHistoryReplies.ts':
+      'import { useConversationHistoryQuery as reload } from "./useConversationHistoryQuery"; export { reload }',
+    'src/renderer/services/aiTransport/MessageProjectionService.ts':
+      'export class Store { commitParts() { return this.bulk() } bulk() { return this.row.forEachPart(fn) } }',
+    'src/renderer/components/chat/messages/blocks/MessagePartsRenderer.tsx':
+      'export function useAddressedMessageParts() { return projectLiveMessageParts(row) }',
+    'src/renderer/services/aiTransport/applyLiveParts.ts':
+      'import { type MessageProjectionView as Page } from "@shared/ai/messageProjection"; export type { Page }'
+  }
+  try {
+    symlinkSync(join(root, 'node_modules'), join(directory, 'node_modules'))
+    symlinkSync(join(root, 'scripts'), join(directory, 'scripts'))
+    writeFileSync(join(directory, '.oxlintrc.json'), readFileSync(join(root, '.oxlintrc.json')))
+    for (const [file, contents] of Object.entries(files)) {
+      mkdirSync(dirname(join(directory, file)), { recursive: true })
+      writeFileSync(join(directory, file), contents)
+    }
+    const result = spawnSync(join(root, 'node_modules/.bin/oxlint'), ['--format', 'json', ...Object.keys(files)], {
+      cwd: directory,
+      encoding: 'utf8'
+    })
+    const { diagnostics } = JSON.parse(result.stdout) as {
+      diagnostics: { filename: string; code: string; message: string }[]
+    }
+    const missing = diagnostics.filter((d) => d.message.startsWith('Configured live writer'))
+    expect(missing.some((d) => d.message.includes('AddressedProcessHistory'))).toBe(true)
+    const restricted = diagnostics.filter((d) => !missing.includes(d))
+    expect(restricted.map((d) => d.filename).sort()).toEqual(Object.keys(files).sort())
+    expect(
+      restricted
+        .filter((d) => d.code.includes('addressed-writes'))
+        .map((d) => d.filename)
+        .sort()
+    ).toEqual([
+      'src/main/ai/messages/MessageProjection.ts',
+      'src/main/ai/streamManager/TopicMessageProjection.ts',
+      'src/renderer/components/chat/messages/blocks/MessagePartsRenderer.tsx',
+      'src/renderer/services/aiTransport/MessageProjectionService.ts'
+    ])
+    expect(result.status).toBe(1)
+  } finally {
+    rmSync(directory, { force: true, recursive: true })
+  }
+})
+
+it('keeps the production paths covered by the incremental guards', () => {
+  const root = fileURLToPath(new URL('../../../', import.meta.url))
+  const { config, error } = ts.readConfigFile(join(root, '.oxlintrc.json'), ts.sys.readFile)
+  expect(error).toBeUndefined()
+  for (const override of config.overrides) {
+    if (!override.rules?.['incremental-projection/addressed-writes']) continue
+    for (const file of override.files) expect(existsSync(join(root, file)), file).toBe(true)
+  }
+})

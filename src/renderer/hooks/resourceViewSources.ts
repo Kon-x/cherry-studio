@@ -1,13 +1,15 @@
 import { createContext, use, useCallback } from 'react'
 
 import { dataApiService } from '@data/DataApiService'
+import { usePreference } from '@data/hooks/usePreference'
 import type { Topic as RendererTopic } from '@renderer/types/topic'
 import type { Topic as ApiTopic } from '@shared/data/types/topic'
 
 import { mapApiTopicToRendererTopic, useTopics } from './useTopic'
 
 export function useRawAssistantTopicsSource({ enabled }: { enabled?: boolean } = {}) {
-  const listSource = useTopics({ loadAll: true, enabled })
+  const [sort] = usePreference('chat.topics.sort')
+  const listSource = useTopics({ loadAll: true, enabled, sort })
   const loadLatestTopic = useCallback(async (assistantId?: string | null) => {
     const result =
       assistantId === undefined

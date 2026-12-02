@@ -14,7 +14,7 @@ import type {
   ResourceType
 } from '@renderer/types/resourceCatalog'
 import { serializeAssistantForExport, serializeAssistantsForExport } from '@renderer/utils/assistantTransfer'
-import { buildCreateAssistantDto } from '@renderer/utils/resourceCatalog'
+import { buildCreateAssistantDto } from '@shared/ai/assistantCreateDto'
 import type { ConcreteApiPaths } from '@shared/data/api/paths'
 import { ASSISTANTS_MAX_LIMIT } from '@shared/data/api/schemas/assistants'
 import type { Assistant } from '@shared/data/types/assistant'
@@ -268,23 +268,21 @@ export function useResourceCatalogController(resourceType: ResourceCatalogContro
   )
 
   const handleSubmitCreateResource = useCallback(
-    async (values: ResourceCreateValues) => {
+    async (values: ResourceCreateValues): Promise<string> => {
       const kind = createDialogKind
-      if (!kind || creatingResource) return
+      if (!kind || creatingResource) throw new Error(t('library.config.dialogs.create.submit_failed'))
 
       setCreatingResource(true)
       try {
-        {
-          await createAssistant(buildCreateAssistantDto(values))
-        }
+        const created = await createAssistant(buildCreateAssistantDto(values))
 
-        setCreateDialogOpen(false)
         refetch()
+        return created.id
       } finally {
         setCreatingResource(false)
       }
     },
-    [createAssistant, createDialogKind, creatingResource, refetch]
+    [createAssistant, createDialogKind, creatingResource, refetch, t]
   )
 
   return {

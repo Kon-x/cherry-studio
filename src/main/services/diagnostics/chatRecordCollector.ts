@@ -71,7 +71,8 @@ function yieldToEventLoop(): Promise<void> {
 
 async function* collectNormalChatRecords(
   range: DiagnosticTimeRange,
-  warnings: Set<DiagnosticWarning>
+  warnings: Set<DiagnosticWarning>,
+  topicId?: string
 ): AsyncGenerator<ChatRecordCandidate> {
   let cursor: string | undefined
   const topics = new Map<string, ChatRecordReference>()
@@ -79,6 +80,7 @@ async function* collectNormalChatRecords(
     do {
       const page = messageService.listLiveCreatedInRangeMetadataPage({
         ...range,
+        topicId,
         cursor,
         limit: CHAT_RECORD_PAGE_SIZE
       })
@@ -128,9 +130,9 @@ function warnUnreadableChatSource(warnings: Set<DiagnosticWarning>, source: 'nor
   })
 }
 
-export function collectChatRecords(range: DiagnosticTimeRange): ChatRecordCollection {
+export function collectChatRecords(range: DiagnosticTimeRange, topicId?: string): ChatRecordCollection {
   const warnings = new Set<DiagnosticWarning>()
-  return { candidates: collectNormalChatRecords(range, warnings), warnings }
+  return { candidates: collectNormalChatRecords(range, warnings, topicId), warnings }
 }
 
 export function addChatRecordStats(

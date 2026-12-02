@@ -1,6 +1,6 @@
 // Registers MessageService in the data-service registry (topic purge resolves it).
 import '@data/services/MessageService'
-import { rootRow, setupTestDatabase } from '@test-helpers/db'
+import { rootRow, setupTestDatabase, seedSessionRoot } from '@test-helpers/db'
 import { MockMainPreferenceServiceUtils } from '@test-mocks/main/PreferenceService'
 import { mockMainLoggerService } from '@test-mocks/MainLoggerService'
 import { eq } from 'drizzle-orm'
@@ -16,6 +16,7 @@ import { chatMessageFileRefTable, paintingFileRefTable } from '@data/db/schemas/
 import { messageTable } from '@data/db/schemas/message'
 import { paintingTable } from '@data/db/schemas/painting'
 import { topicTable } from '@data/db/schemas/topic'
+import { jobService } from '@data/services/JobService'
 import type { JobContext } from '@main/core/job/types'
 import { DEFAULT_ASSISTANT_SETTINGS } from '@shared/data/types/assistant'
 
@@ -53,9 +54,17 @@ const OLD = Date.now() - 40 * DAY
 /** Trashed, but still inside the retention window. */
 const RECENT = Date.now() - 1 * DAY
 
-function makeCtx(input: { emptyAll?: boolean } = {}): JobContext<{ emptyAll?: boolean }> {
+function makeCtx(input: { emptyAll?: boolean } = {}, createdAt = Date.now()): JobContext<{ emptyAll?: boolean }> {
+  const job = jobService.create({
+    type: 'trash.purge',
+    queue: 'trash.purge',
+    status: 'running',
+    input,
+    createdAt,
+    scheduledAt: createdAt
+  })
   return {
-    jobId: 'job-trash-test',
+    jobId: job.id,
     input,
     attempt: 1,
     parentId: null,
@@ -169,13 +178,17 @@ describe('trashPurgeJobHandler', () => {
         deletedAt: RECENT
       }
     ])
-    await dbh.db.insert(agentSessionMessageTable).values({
-      id: 'asm-expired',
-      sessionId: 'session-expired',
-      role: 'user',
-      data: { parts: [] },
-      status: 'success'
-    })
+    dbh.db
+      .insert(agentSessionMessageTable)
+      .values({
+        parentId: seedSessionRoot(dbh.db, 'session-expired'),
+        id: 'asm-expired',
+        sessionId: 'session-expired',
+        role: 'user',
+        data: {},
+        status: 'success'
+      })
+      .run()
 
     // --- assistants ---
     await dbh.db.insert(assistantTable).values([
@@ -285,6 +298,7 @@ describe('trashPurgeJobHandler', () => {
         .select()
         .from(agentSessionMessageTable)
         .all()
+        .filter((row) => row.role !== 'root')
         .map((row) => row.id)
     ).toEqual(['asm-expired'])
 
@@ -408,7 +422,7 @@ describe('trashPurgeJobHandler', () => {
     expect(fileManagerMock.runSweep).toHaveBeenCalledTimes(1)
   })
 
-  it('emptyAll purges every trashed row regardless of retention, sparing active rows', async () => {
+  it('emptyAll purges previously trashed rows regardless of retention, sparing active rows', async () => {
     // retention 0 would normally disable the purge — emptyAll must override it.
     MockMainPreferenceServiceUtils.setPreferenceValue('data.trash.retention_days', 0)
     await dbh.db.insert(topicTable).values([
@@ -423,9 +437,41 @@ describe('trashPurgeJobHandler', () => {
     expect(fileManagerMock.runSweep).toHaveBeenCalledTimes(1)
   })
 
+  it('refuses an unbounded manual purge when its saved job cannot be found', async () => {
+    await dbh.db.insert(topicTable).values({ id: 'keep-trash', name: 'keep', orderKey: 'a0', deletedAt: OLD })
+    const ctx = makeCtx({ emptyAll: true })
+    ctx.jobId = 'missing-job-id'
+
+    await expect(trashPurgeJobHandler.execute(ctx)).rejects.toThrow('Missing Empty Archive job')
+    expect(allIds(dbh.db.select({ id: topicTable.id }).from(topicTable).all())).toEqual(['keep-trash'])
+  })
+
+  it('emptyAll with a persisted cutoff spares rows trashed after the confirmation', async () => {
+    // The replay contract: a manual empty-all interrupted and retried after a
+    // restart must delete only what was in the Bin at confirmation time — rows
+    // trashed later require a fresh confirmation.
+    MockMainPreferenceServiceUtils.setPreferenceValue('data.trash.retention_days', 0)
+    const confirmedAt = Date.now() - 60_000
+    await dbh.db.insert(topicTable).values([
+      { id: 'topic-before-confirm', name: 'old trash', orderKey: 'a0', deletedAt: confirmedAt - 1000 },
+      { id: 'topic-after-confirm', name: 'trashed after relaunch', orderKey: 'a1', deletedAt: confirmedAt + 1000 },
+      { id: 'topic-active', name: 'active', orderKey: 'a2' }
+    ])
+
+    const result = await trashPurgeJobHandler.execute(makeCtx({ emptyAll: true }, confirmedAt))
+
+    expect(result).toMatchObject({ skipped: false, purged: expect.objectContaining({ topic: 1 }) })
+    expect(allIds(dbh.db.select({ id: topicTable.id }).from(topicTable).all()).sort()).toEqual([
+      'topic-active',
+      'topic-after-confirm'
+    ])
+  })
+
   it('emptyAll keeps referenced trashed files and reports how many remain', async () => {
     const held = '019606a0-0000-7000-8000-00000000dd01'
     const free = '019606a0-0000-7000-8000-00000000dd02'
+    const later = '019606a0-0000-7000-8000-00000000dd03'
+    const now = Date.now()
     await dbh.db.insert(topicTable).values({ id: 'topic-file-holder', name: 'holder', orderKey: 'a0' })
     await dbh.db.insert(messageTable).values([
       rootRow('topic-file-holder'),
@@ -440,6 +486,7 @@ describe('trashPurgeJobHandler', () => {
     ])
     await seedFileEntry(held, OLD)
     await seedFileEntry(free, OLD)
+    await seedFileEntry(later, now)
     await dbh.db.insert(chatMessageFileRefTable).values({
       id: 'cmfr-trash-held',
       fileEntryId: held,
@@ -447,13 +494,13 @@ describe('trashPurgeJobHandler', () => {
       role: 'attachment'
     })
 
-    const result = await trashPurgeJobHandler.execute(makeCtx({ emptyAll: true }))
+    const result = await trashPurgeJobHandler.execute(makeCtx({ emptyAll: true }, now))
 
     expect(result).toMatchObject({
       purged: expect.objectContaining({ fileEntry: 1 }),
       retainedReferencedFileCount: 1
     })
-    expect(allIds(dbh.db.select({ id: fileEntryTable.id }).from(fileEntryTable).all())).toEqual([held])
+    expect(allIds(dbh.db.select({ id: fileEntryTable.id }).from(fileEntryTable).all()).sort()).toEqual([held, later])
   })
 
   it('does not report reclamation complete when entry cleanup still has pending work', async () => {

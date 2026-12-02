@@ -15,6 +15,7 @@ import type { ApiImplementation } from '@shared/data/api/types'
 
 import { aiUsageRecordHandlers } from './aiUsageRecords'
 import { archiveHandlers } from './archives'
+import { artifactHandlers } from './artifacts'
 import { assistantHandlers } from './assistants'
 import { diagnosticReportHandlers } from './diagnosticReports'
 import { fileHandlers } from './files'
@@ -32,7 +33,6 @@ import { promptHandlers } from './prompts'
 import { providerHandlers } from './providers'
 import { searchHandlers } from './search'
 import { tagHandlers } from './tags'
-import { temporaryChatHandlers } from './temporaryChats'
 import { topicHandlers } from './topics'
 import { translateHandlers } from './translate'
 
@@ -44,13 +44,13 @@ import { translateHandlers } from './translate'
  * TypeScript ensures exhaustive coverage - missing handlers cause compile errors.
  */
 export const apiHandlers: ApiImplementation = {
+  ...artifactHandlers,
   ...archiveHandlers,
   ...diagnosticReportHandlers,
   ...assistantHandlers,
   ...topicHandlers,
   ...messageHandlers,
   ...fileHandlers,
-  ...temporaryChatHandlers,
   ...modelHandlers,
   ...paintingHandlers,
   ...providerHandlers,

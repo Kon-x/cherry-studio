@@ -1,5 +1,6 @@
 import type { SerializedError } from '@renderer/types/error'
 import { isSerializedAiSdkRetryError, isSerializedAiSdkToolCallRepairError } from '@renderer/types/error'
+import { getSafeProviderErrorMessage } from '@shared/ai/providerError'
 import { classifyErrorCategory, type ErrorCategory, isErrorCategory } from '@shared/utils/errorCategory'
 
 export type { ErrorCategory } from '@shared/utils/errorCategory'
@@ -37,8 +38,8 @@ function navTargetFor(category: ErrorCategory, providerSuffix: string): string |
 }
 
 /**
- * Errors nested inside a serialized AI SDK wrapper. `serializeError` drops non-enumerable
- * `message`/`stack` from them, so they are partial — only shape-tolerant readers may use them.
+ * Errors nested inside a serialized AI SDK wrapper may be partial. Readers tolerate absent
+ * `message`/`stack` while preserving normalized provider facts when present.
  */
 function unwrapNestedErrors(error: SerializedError): SerializedError[] {
   const nested = isSerializedAiSdkRetryError(error)
@@ -103,6 +104,9 @@ export function getLocalModelResolutionFailure(
     return null
   }
 
+  const providerIdMatch = /^Provider with id '(.+)' not found$/s.exec(message)
+  if (providerIdMatch) return { providerId: providerIdMatch[1] }
+
   // Format 4: "Model with id 'provider/model' not found" (DataApiErrorFactory.notFound)
   const modelIdMatch = /^Model with id '([^']+)' not found$/.exec(message)
   if (modelIdMatch) {
@@ -124,7 +128,28 @@ export function getErrorHttpStatus(error: SerializedError): number | undefined {
   return terminalStatus !== undefined && terminalStatus >= 500 && terminalStatus < 600 ? terminalStatus : undefined
 }
 
+export function getProviderAuthenticationFailure(error?: SerializedError): { providerId: string } | null {
+  if (!error) return null
+  if (error.i18nKey === 'chat.provider_sign_in_required' && typeof error.providerId === 'string') {
+    return { providerId: error.providerId }
+  }
+  // HTTP wrappers may preserve only the gateway's error text.
+  const text = getSafeProviderErrorMessage(error)
+  const providerId = /Authentication required for provider "([^"\r\n]+)"\./.exec(text)?.[1]
+  if (providerId) return { providerId }
+  const terminal = unwrapNestedErrors(error)[0]
+  return terminal ? getProviderAuthenticationFailure(terminal) : null
+}
+
 export function classifyError(error?: SerializedError, providerId?: string): ErrorClassification {
+  const authentication = getProviderAuthenticationFailure(error)
+  if (authentication) {
+    return {
+      category: 'auth',
+      i18nKey: 'error.chat.provider_sign_in_required',
+      navTarget: `/settings/provider?id=${encodeURIComponent(authentication.providerId)}`
+    }
+  }
   const providerSuffix = providerId ? `?id=${encodeURIComponent(providerId)}` : ''
   const classify = (category: ErrorCategory): ErrorClassification => ({
     category,
@@ -132,7 +157,7 @@ export function classifyError(error?: SerializedError, providerId?: string): Err
     navTarget: navTargetFor(category, providerSuffix)
   })
 
-  if (!error) return classify('unknown')
+  if (!error || error.errorSource === 'local') return classify('unknown')
 
   const errorBag = error as Record<string, unknown>
   if (isErrorCategory(errorBag.providerErrorCategory) && errorBag.providerErrorCategory !== 'unknown') {
@@ -140,7 +165,11 @@ export function classifyError(error?: SerializedError, providerId?: string): Err
   }
   // Checked before text classification: the unknown-text fallback would reclassify this local
   // resolution failure as `bad_request` ("请求错误… If you changed model settings, reset them").
-  if (getLocalModelResolutionFailure(error)) return classify('model')
+  const localFailure = getLocalModelResolutionFailure(error)
+  if (localFailure) {
+    const model = classify('model')
+    return localFailure.providerId && !localFailure.modelId ? { ...model, navTarget: '/settings/provider' } : model
+  }
   const numStatus = getErrorHttpStatus(error)
 
   const responseBodyText = typeof errorBag.responseBody === 'string' ? errorBag.responseBody : ''

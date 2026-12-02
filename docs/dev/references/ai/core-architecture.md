@@ -20,7 +20,6 @@ Renderer: commands → ai.stream.open/abort → AiStreamManager
           views    ← ai.projection.* ← topic message publishers
 Main: context provider → AiService → one source per execution
       chunks → pipeStreamLoop → readUIMessageStream → CherryUIMessage
-      messages → pipeMessageStream → CherryUIMessage
       current CherryUIMessage → root projection + listeners + persistence
 Terminal: persistence → projection and other subscriber notifications → cleanup
 Model requests: existing provider registry / AI SDK paths remain unchanged
@@ -55,9 +54,10 @@ Model requests: existing provider registry / AI SDK paths remain unchanged
    (`composeHooks` folds observers + caller + features inside `Agent`), and
    calls `agent.stream(messages, signal)` — which opens AI SDK's stream and
    yields `UIMessageChunk`s.
-8. `pipeStreamLoop` accumulates chunks through `readUIMessageStream` and publishes
-   the current `CherryUIMessage` to `TopicMessageProjection` and message listeners.
-   Raw-stream listeners receive the chunk events separately.
+8. The returned `AiStreamSource` has `kind: 'chunks'`. `pipeStreamLoop` fans out
+   raw chunks and accumulates `CherryUIMessage` snapshots through
+   `readUIMessageStream`. The manager publishes the accepted snapshots to the
+   topic projection and supplies the final message to terminal listeners.
 9. On terminal (`done` / `error` / `aborted` / `awaiting-approval`):
    - `PersistenceListener` writes the final assistant message.
    - `TopicMessageProjection` publishes the final message and terminal state to subscribed windows.
@@ -67,20 +67,16 @@ Model requests: existing provider registry / AI SDK paths remain unchanged
 
 ## Sequence: tool approval pause + resume
 
-1. AI SDK calls `tool.execute(args, toolCallContext)`. The wrapper sees
-   `needsApproval(args)` returns true and the assistant's auto-approve
-   policy says "ask". It writes an `approval-requested` part on the
-   accumulated message and holds the promise.
-2. Manager flips status to `awaiting-approval` on the shared cache.
-3. Renderer's `useTopicAwaitingApproval(topicId)` returns true; the UI
-   shows the approval card.
-4. User decides → `useToolApprovalBridge` → `ai.tool.respond_approval`.
-5. Main applies the decision to the anchor row, resumes the stream
-   (   dispatches a `continue-conversation` so the existing stream rebroadcasts).
-6. Status flips back to `streaming`; UI hides the card.
+1. AI SDK emits an `approval-requested` tool part and pauses the current pass.
+2. Main persists the approval part and publishes `awaiting-approval` in shared cache.
+3. The renderer shows the card and sends the decision through `ai.tool.respond_approval`.
+4. Main atomically applies the decision to the saved anchor. Once every pending
+   tool on that row is decided, it dispatches `continue-conversation`.
+5. The continuation publishes `pending` and executes approved tools before
+   resuming model generation.
 
 See [Tool Approval](./tool-approval.md) for invariants and the
-overlay-vs-persist conditional write.
+persisted-decision ordering.
 
 ## Key subsystems
 
@@ -124,9 +120,9 @@ src/main/ai/
 ├── provider/                     ← provider config, endpoint resolution, custom providers
 ├── mcp/                          ← McpRuntimeService / McpCatalogService, oauth, built-in servers
 ├── contextBuild/                 ← context policy, compression, persisted tool outputs
-├── inference/                    ← local embedding/OCR inference
+├── localModel/                   ← local embedding/OCR model installation and inference
 ├── tokens/                       ← token estimators and modality profiles
-├── tools/                        ← AI SDK registry and runtime-specific adapters
+├── tools/                        ← AI SDK registry and tool adapters
 ├── observability/                ← AI trace adapters, local projection, sinks
 ├── messages/                     ← UI part → AI SDK part conversion
 ├── types/                        ← AppProviderId, merged types, request types
@@ -134,7 +130,8 @@ src/main/ai/
 
 src/main/ipc/handlers/ai.ts        ← IpcApi transport adapters
 src/renderer/services/aiTransport/ ← MessageProjectionService, StreamDispatchService, overlays
-src/renderer/hooks/               ← useChatWithHistory, useToolApprovalBridge, useTopicStreamStatus
+src/renderer/hooks/               ← useChatWithHistory, useTopicStreamStatus
+src/renderer/pages/home/hooks/    ← useToolApprovalBridge
 packages/aiCore/                  ← @cherrystudio/ai-core (Agent + plugins + provider extensions)
 packages/provider-registry/       ← provider catalog, registry-utils (adapterFamily inference)
 ```

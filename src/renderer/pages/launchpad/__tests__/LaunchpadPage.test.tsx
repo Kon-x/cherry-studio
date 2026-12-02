@@ -1,5 +1,5 @@
 import { MockCherrystudioUI } from '@test-mocks/renderer/CherrystudioUI'
-import { mockPreferenceService } from '@test-mocks/renderer/PreferenceService'
+import { mockPreferenceService, mockPreferenceState } from '@test-mocks/renderer/PreferenceService'
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -12,6 +12,7 @@ import { type SidebarShortcutItem } from '@shared/data/preference/preferenceType
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
+  openSettingsTab: vi.fn(),
   pinnedMiniApps: [] as any[],
   openedMiniApps: [] as any[],
   reorderMiniAppsByStatus: vi.fn(() => Promise.resolve()),
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@cherrystudio/ui', () => ({
+  Button: MockCherrystudioUI.Button,
   ScrollArea: MockCherrystudioUI.ScrollArea,
   Sortable: ({ items, itemKey, renderItem, ...props }: any) => {
     mocks.sortableCalls.push({ items, itemKey, renderItem, ...props })
@@ -87,6 +89,8 @@ vi.mock('@renderer/components/Scrollbar', () => ({
   )
 }))
 
+vi.mock('@renderer/services/mainWindowNavigation', () => ({ openSettingsTab: mocks.openSettingsTab }))
+
 vi.mock('@renderer/services/toast', () => ({
   toast: {
     error: mocks.toastError
@@ -110,6 +114,7 @@ vi.mock('react-i18next', () => ({
           'settings.scheduledTasks.title': 'Scheduled Tasks',
           'assistants.presets.title': 'Library',
           'code.title': 'Code',
+          'launchpad.api_gateway': 'Unified Gateway',
           'files.title': 'Files',
           'knowledge.title': 'Knowledge',
           'launchpad.apps': 'Apps',
@@ -156,14 +161,8 @@ describe('LaunchpadPage', () => {
     mocks.setSidebarFavorites.mockResolvedValue(undefined)
     mocks.setAppOrder.mockResolvedValue(undefined)
     mocks.reorderMiniAppsByStatus.mockResolvedValue(undefined)
-    mockPreferenceService._resetMockState()
-    mockPreferenceService.get.mockImplementation(async () => mocks.sidebarFavorites)
-    mockPreferenceService.set.mockImplementation(async (_key, value) =>
-      mocks.setSidebarFavorites(value as SidebarShortcutItem[])
-    )
   })
-
-  it('orders app tiles by the launchpad app order, appending the rest canonically', () => {
+  it('orders app tiles by the configured launchpad order', () => {
     // Launchpad app order is independent of the sidebar favorites order.
     mocks.appOrder = ['translate', 'assistants', 'files']
     mocks.sidebarFavorites = [appFavorite('assistants')]
@@ -216,7 +215,6 @@ describe('LaunchpadPage', () => {
     expect(persisted).toHaveLength(systemSortable.items.length)
     expect(mocks.setSidebarFavorites).not.toHaveBeenCalled()
   })
-
   it.each([
     { label: 'Knowledge', path: '/app/knowledge' },
     { label: 'Files', path: '/app/files' }
@@ -247,6 +245,7 @@ describe('LaunchpadPage', () => {
 
   it('adds an app icon to the sidebar from the context menu', async () => {
     const user = userEvent.setup()
+    mockPreferenceState.set('ui.sidebar_shortcut', mocks.sidebarFavorites)
 
     render(<LaunchpadPage />)
 
@@ -255,7 +254,7 @@ describe('LaunchpadPage', () => {
 
     await user.click(screen.getByTestId('menu-launchpad.pin-to-sidebar.knowledge'))
 
-    expect(mocks.setSidebarFavorites).toHaveBeenCalledWith([
+    expect(await mockPreferenceService.get('ui.sidebar_shortcut')).toEqual([
       appFavorite('assistants'),
       { ...appFavorite('knowledge'), fallbackLabel: 'Knowledge' }
     ])
@@ -264,6 +263,7 @@ describe('LaunchpadPage', () => {
   it('removes the final sidebar app icon from the context menu', async () => {
     const user = userEvent.setup()
     mocks.sidebarFavorites = [appFavorite('knowledge')]
+    mockPreferenceState.set('ui.sidebar_shortcut', mocks.sidebarFavorites)
 
     render(<LaunchpadPage />)
 
@@ -271,6 +271,6 @@ describe('LaunchpadPage', () => {
 
     await user.click(screen.getByTestId('menu-launchpad.unpin-from-sidebar.knowledge'))
 
-    expect(mocks.setSidebarFavorites).toHaveBeenCalledWith([])
+    expect(await mockPreferenceService.get('ui.sidebar_shortcut')).toEqual([])
   })
 })

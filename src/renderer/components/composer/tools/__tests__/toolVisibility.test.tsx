@@ -39,40 +39,6 @@ vi.mock('@renderer/hooks/useMcpServer', () => ({
 }))
 
 describe('composer tool visibility', () => {
-  it('keeps assistant core capabilities discoverable when the current model cannot enable them', () => {
-    mockIsGenerateImageModel.mockReturnValue(false)
-    mockIsReasoningModel.mockReturnValue(false)
-    mockIsSupportedToolUse.mockReturnValue(false)
-
-    const tools = getToolsForScope(TopicType.Chat, {
-      assistant: {
-        id: 'assistant-1',
-        settings: {},
-        mcpServerIds: [],
-        knowledgeBaseIds: []
-      } as any,
-      model: {
-        id: 'text-only',
-        providerId: 'provider-1',
-        name: 'Text only'
-      } as any
-    })
-
-    expect(tools.map((tool) => tool.key)).toEqual(
-      expect.arrayContaining(['web_search', 'generate_image', 'knowledge_base'])
-    )
-  })
-
-  it('keeps dictation available without mounting assistant tools in an unlinked chat with a default model', () => {
-    const tools = getToolsForScope(TopicType.Chat, {
-      model: { id: 'default-model', providerId: 'provider-1', name: 'Default model' } as any
-    }).map((tool) => tool.key)
-
-    expect(tools).toContain('dictation')
-    expect(tools).not.toContain('web_search')
-    expect(tools).not.toContain('generate_image')
-  })
-
   it('shows MCP status in chat scope only', () => {
     const model = {
       id: 'text-only',

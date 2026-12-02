@@ -1,4 +1,4 @@
-import { setupTestDatabase, withRoot } from '@test-helpers/db'
+import { setupTestDatabase, withRoot, seedSessionRoot } from '@test-helpers/db'
 import type Database from 'better-sqlite3'
 import { isNull } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
@@ -136,44 +136,55 @@ describe('FTS5 rowid-reshuffle resistance (fts_rowid keying)', () => {
     await dbh.db
       .insert(agentSessionTable)
       .values({ id: 'sess-1', name: 'Session', workspaceId: 'ws-1', orderKey: 'a0' })
-    await dbh.db.insert(agentSessionMessageTable).values([
-      {
-        id: 'a1',
-        sessionId: 'sess-1',
-        role: 'user',
-        data: { parts: [{ type: 'text', text: 'alpha apple' }] },
-        status: 'success',
-        createdAt: 10,
-        updatedAt: 10
-      },
-      {
-        id: 'a2',
-        sessionId: 'sess-1',
-        role: 'assistant',
-        data: { parts: [{ type: 'text', text: 'bravo banana' }] },
-        status: 'success',
-        createdAt: 20,
-        updatedAt: 20
-      },
-      {
-        id: 'a3',
-        sessionId: 'sess-1',
-        role: 'assistant',
-        data: { parts: [{ type: 'text', text: 'charlie cherry' }] },
-        status: 'success',
-        createdAt: 30,
-        updatedAt: 30
-      },
-      {
-        id: 'a4',
-        sessionId: 'sess-1',
-        role: 'assistant',
-        data: { parts: [{ type: 'text', text: 'delta date' }] },
-        status: 'success',
-        createdAt: 40,
-        updatedAt: 40
-      }
-    ])
+    dbh.db
+      .insert(agentSessionMessageTable)
+      .values([
+        {
+          parentId: seedSessionRoot(dbh.db, 'sess-1'),
+          id: 'a1',
+          sessionId: 'sess-1',
+          role: 'user',
+          data: {},
+          searchableText: 'alpha apple',
+          status: 'success',
+          createdAt: 10,
+          updatedAt: 10
+        },
+        {
+          parentId: seedSessionRoot(dbh.db, 'sess-1'),
+          id: 'a2',
+          sessionId: 'sess-1',
+          role: 'assistant',
+          data: {},
+          searchableText: 'bravo banana',
+          status: 'success',
+          createdAt: 20,
+          updatedAt: 20
+        },
+        {
+          parentId: seedSessionRoot(dbh.db, 'sess-1'),
+          id: 'a3',
+          sessionId: 'sess-1',
+          role: 'assistant',
+          data: {},
+          searchableText: 'charlie cherry',
+          status: 'success',
+          createdAt: 30,
+          updatedAt: 30
+        },
+        {
+          parentId: seedSessionRoot(dbh.db, 'sess-1'),
+          id: 'a4',
+          sessionId: 'sess-1',
+          role: 'assistant',
+          data: {},
+          searchableText: 'delta date',
+          status: 'success',
+          createdAt: 40,
+          updatedAt: 40
+        }
+      ])
+      .run()
 
     const noNullBefore = await dbh.db
       .select()

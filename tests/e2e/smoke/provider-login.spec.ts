@@ -7,7 +7,7 @@ test('provider login keeps its proxy, language, browser user agent and authoriza
   mainWindow
 }) => {
   const server = await startLocalServer()
-  const providerUrl = 'https://account.siliconflow.cn/oauth'
+  const providerUrl = 'https://console.inferera.com/token'
   try {
     await mainWindow.evaluate(async (proxyUrl) => {
       await (window as unknown as { api: WindowApiType }).api.preference.setMultiple({
@@ -34,7 +34,7 @@ test('provider login keeps its proxy, language, browser user agent and authoriza
         ({ BrowserWindow }, loginUrl) =>
           BrowserWindow.getAllWindows()
             .find((window) => window.webContents.getURL() === loginUrl)!
-            .webContents.session.resolveProxy('https://account.siliconflow.cn/oauth'),
+            .webContents.session.resolveProxy('https://console.inferera.com/token'),
         `${server.url}/login`
       )
     ).toBe(`PROXY ${new URL(server.url).host}`)

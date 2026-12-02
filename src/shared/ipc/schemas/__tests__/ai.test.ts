@@ -51,6 +51,17 @@ describe('ai.stream.open IPC schema', () => {
     ).toMatchObject({ targetMode: 'reserved-branch' })
   })
 
+  it('preserves the web search override for selection explanations', () => {
+    expect(
+      openStream.parse({
+        trigger: 'submit-message',
+        topicId: 'topic-1',
+        userMessageParts: [{ type: 'text', text: 'explain this' }],
+        enableWebSearch: true
+      })
+    ).toMatchObject({ enableWebSearch: true })
+  })
+
   it('rejects an unknown target mode', () => {
     expect(
       openStream.safeParse({

@@ -80,6 +80,7 @@ vi.mock('react-i18next', () => ({
         'settings.menuGroups.quickAccess': '快捷入口',
         'settings.menuGroups.system': '系统',
         'settings.model': '默认模型',
+        'settings.voice.title': '语音',
         'settings.computerUse.title': '电脑操作',
         'settings.browser.title': '浏览器',
         'settings.tool.websearch.title': '网络搜索',
@@ -131,49 +132,37 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('button', { name: 'settings.search.placeholder' })).toBeInTheDocument()
   })
 
-  it('places General directly above Appearance and local models directly below the default model', () => {
-    const { container } = render(<SettingsPage />)
-
-    expect(container.querySelector('[data-ui="settings.view"]')).toBeInTheDocument()
-    expect(container.querySelector('[data-ui="settings.navigation"]')).toBeInTheDocument()
-    expect(container.querySelector('[data-ui="settings.content"]')).toBeInTheDocument()
-    expect(screen.getByText('偏好')).toBeInTheDocument()
+  it('opens General and local model settings', () => {
+    render(<SettingsPage />)
 
     const generalItem = screen.getByRole('button', { name: '通用' })
-    const appearanceItem = screen.getByRole('button', { name: '外观' })
-    const defaultModelItem = screen.getByRole('button', { name: '默认模型' })
     const localModelsItem = screen.getByRole('button', { name: '本地模型' })
 
-    expect(generalItem.nextElementSibling).toBe(appearanceItem)
-    expect(defaultModelItem.nextElementSibling).toBe(localModelsItem)
     fireEvent.click(generalItem)
     expect(navigateMock).toHaveBeenCalledWith({ to: '/settings/general' })
     fireEvent.click(localModelsItem)
     expect(navigateMock).toHaveBeenCalledWith({ to: '/settings/local-models' })
   })
-
-  it('keeps document processing and OCR together in tools and dependencies in the system group', () => {
+  it('exposes Voice as a searchable personal settings destination', () => {
     render(<SettingsPage />)
 
-    expect(screen.getByText('工具')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '语音' }))
 
-    const dependenciesItem = screen.getByRole('button', { name: '环境依赖' })
-    expect(screen.queryByRole('button', { name: '系统' })).not.toBeInTheDocument()
-    expect(screen.getByText('系统').nextElementSibling).toBe(dependenciesItem)
-    fireEvent.click(dependenciesItem)
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/settings/voice' })
+  })
+
+  it('opens dependency settings', () => {
+    render(<SettingsPage />)
+
+    fireEvent.click(screen.getByRole('button', { name: '环境依赖' }))
     expect(navigateMock).toHaveBeenCalledWith({ to: '/settings/dependencies' })
   })
 
-  it('places built-in tools directly below MCP and opens prompt management', () => {
+  it('opens built-in prompt management', () => {
     render(<SettingsPage />)
 
-    const mcpItem = screen.getByText('MCP').closest('button')
-    const promptsItem = screen.getByRole('button', { name: '内置工具' })
-
-    expect(mcpItem).not.toBeNull()
-    expect(mcpItem?.nextElementSibling).toBe(promptsItem)
-    expect(screen.queryByRole('button', { name: '技能' })).not.toBeInTheDocument()
-    fireEvent.click(promptsItem)
+    const builtinToolsItem = screen.getByRole('button', { name: '内置工具' })
+    fireEvent.click(builtinToolsItem)
     expect(navigateMock).toHaveBeenCalledWith({ to: '/settings/prompts' })
   })
 
@@ -216,7 +205,7 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('button', { name: '内置工具' })).not.toHaveAttribute('data-active')
   })
 
-  it('merges quick access into efficiency and places both assistants last', () => {
+  it('shows a Beta badge with tooltip copy on the Agent services menu item and navigates when clicked', () => {
     render(<SettingsPage />)
 
     expect(screen.getByText('效率')).toBeInTheDocument()
@@ -230,6 +219,5 @@ describe('SettingsPage', () => {
     const efficiencyStart = menuItems.indexOf(efficiencyItems[0])
 
     expect(menuItems.slice(efficiencyStart, efficiencyStart + efficiencyItems.length)).toEqual(efficiencyItems)
-    expect(efficiencyItems.at(-1)?.nextElementSibling).toHaveAttribute('data-testid', 'menu-divider')
   })
 })

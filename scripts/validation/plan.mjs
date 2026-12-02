@@ -12,7 +12,8 @@ export const testProjects = [
   'web-search',
   'scripts',
   'ai-sdk-provider',
-  'system-speech'
+  'system-speech',
+  'sandbox'
 ]
 
 export const checkTasks = {
@@ -22,6 +23,7 @@ export const checkTasks = {
   migrations: { group: 'repository', args: ['db:migrations:check'] },
   theme: { group: 'repository', args: ['--filter', '@cherrystudio/ui', 'theme:check'] },
   lint: { group: 'lint', args: ['test:lint'] },
+  'types-sandbox': { group: 'types', args: ['--filter', '@cherrystudio/sandbox', 'typecheck'] },
   'types-node': { group: 'types', args: ['typecheck:node'] },
   'types-web': { group: 'types', args: ['typecheck:web'] },
   'types-aicore': { group: 'types', args: ['--filter', '@cherrystudio/ai-core', 'typecheck'] },
@@ -46,13 +48,14 @@ const consumers = {
   'web-search': ['web-search', 'shared', 'main', 'preload', 'renderer'],
   'extension-table-plus': ['renderer'],
   'system-speech': ['system-speech', 'main', 'preload'],
+  sandbox: ['sandbox', 'main', 'preload'],
   scripts: ['scripts']
 }
 
 function scopeFor(file) {
   if (file.startsWith('resources/')) return 'all'
   if (file.startsWith('docs/website/')) return 'docs'
-  if (file === '.github/website-docs-sync-plan.json') return 'docs'
+  if (file === 'docs/dev/sources-index.json' || file === '.github/website-docs-sync-plan.json') return 'docs'
   if (
     file === 'CONTRIBUTING.i18n.yaml' ||
     ((file.startsWith('docs/') || file.startsWith('.agents/notes/')) && file.endsWith('.i18n.yaml'))
@@ -97,11 +100,13 @@ function scopeFor(file) {
 export function createPlan(files, fullReason) {
   const reasons = {}
   const projects = new Set()
+  let platform = false
   const add = (task, reason) => {
     const entries = (reasons[task] ??= [])
     if (entries.length < 3 && !entries.includes(reason)) entries.push(reason)
   }
   const full = (reason) => {
+    platform = true
     for (const task of Object.keys(checkTasks)) add(task, reason)
     for (const project of testProjects) projects.add(project)
   }
@@ -126,11 +131,14 @@ export function createPlan(files, fullReason) {
     }
     if (file.startsWith('src/renderer/') && /\.(?:tsx?|css)$/.test(file)) add('theme', file)
     const affected = scope === 'preload' ? ['main', 'preload', 'renderer'] : consumers[scope]
+    if (affected.includes('main') && !/^packages\/(?:aiCore|ai-sdk-provider|web-search)\/src\/.*\.tsx?$/.test(file))
+      platform = true
     for (const project of affected) projects.add(project)
     if (affected.some((project) => ['main', 'shared', 'scripts', 'provider-registry'].includes(project)))
       add('types-node', file)
     if (affected.includes('renderer')) add('types-web', file)
     if (affected.includes('aiCore')) add('types-aicore', file)
+    if (affected.includes('sandbox')) add('types-sandbox', file)
     if (affected.includes('system-speech')) add('types-system-speech', file)
     if (affected.includes('web-search')) add('types-web-search', file)
     if (affected.includes('file-preview')) add('types-file-preview', file)
@@ -145,6 +153,7 @@ export function createPlan(files, fullReason) {
   return {
     tasks: Object.keys(checkTasks).filter((task) => reasons[task]),
     projects: testProjects.filter((project) => projects.has(project)),
+    platform,
     reasons
   }
 }
@@ -170,7 +179,7 @@ export function selectedGroups(plan) {
     types: plan.tasks.some((task) => checkTasks[task].group === 'types'),
     i18n: plan.tasks.some((task) => checkTasks[task].group === 'i18n'),
     main: plan.projects.includes('main'),
-    platform: plan.projects.includes('main'),
+    platform: plan.platform,
     renderer: plan.projects.includes('renderer'),
     packages: plan.projects.some((project) => !['main', 'preload', 'renderer'].includes(project))
   }

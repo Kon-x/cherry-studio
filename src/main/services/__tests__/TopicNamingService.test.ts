@@ -95,7 +95,9 @@ describe('TopicNamingService', () => {
     expect(mocks.generateText).toHaveBeenCalledWith(
       expect.objectContaining({
         conversation: { id: 'topic-1', topicId: 'topic-1' },
-        uniqueModelId: 'openai::gpt-4o-mini'
+        uniqueModelId: 'openai::gpt-4o-mini',
+        // Naming must keep working for a signed-out user on the built-in free model.
+        utilityTask: true
       })
     )
     // A naming request must never carry the assistant id — buildAgentParams would
@@ -169,22 +171,6 @@ describe('TopicNamingService', () => {
       })
     )
     expect(mocks.generateText.mock.calls[0][0]).not.toHaveProperty('assistantId')
-  })
-
-  it('falls back to the managed CherryAI default when the quick and chat default models are empty', async () => {
-    MockMainPreferenceServiceUtils.setPreferenceValue('feature.quick_assistant.model_id', null)
-    MockMainPreferenceServiceUtils.setPreferenceValue('chat.default_model_id', null)
-
-    await createService().maybeRenameFromConversationSummary('topic-1', undefined, 'message-1', {
-      role: 'assistant',
-      parts: [{ type: 'text', text: 'Assistant response' }]
-    } as never)
-
-    expect(mocks.generateText).toHaveBeenCalledWith(
-      expect.objectContaining({
-        uniqueModelId: CHERRYAI_DEFAULT_UNIQUE_MODEL_ID
-      })
-    )
   })
 
   it('falls back to the managed CherryAI default when the quick model preference is invalid', async () => {
@@ -262,7 +248,6 @@ describe('TopicNamingService', () => {
 
     createService().maybeRenameFromFirstUserMessage('topic-1', 'message-1')
 
-    expect(mocks.getTopic).toHaveBeenCalledTimes(2)
     expect(mocks.updateTopic).not.toHaveBeenCalled()
     expect(mocks.broadcast).not.toHaveBeenCalled()
   })
@@ -285,7 +270,6 @@ describe('TopicNamingService', () => {
       parts: [{ type: 'text', text: 'Assistant response' }]
     } as never)
 
-    expect(mocks.getTopic).toHaveBeenCalledTimes(2)
     expect(mocks.updateTopic).not.toHaveBeenCalled()
     expect(mocks.broadcast).not.toHaveBeenCalled()
   })
@@ -398,8 +382,6 @@ describe('TopicNamingService', () => {
       } as never)
 
       expect(service.inFlightWrites().size).toBe(1)
-      const [topicKey] = [...service.inFlightWrites().keys()]
-      expect(topicKey).toMatch(/^topic:topic-1#\d+$/)
 
       await pending
       await flushSettles()

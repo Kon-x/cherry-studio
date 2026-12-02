@@ -15,6 +15,28 @@ export type ElectronFixtures = {
   extraElectronArgs: string[]
 }
 
+export async function launchSmokeElectron(options: NonNullable<Parameters<typeof electron.launch>[0]>) {
+  const profile = (options.env ?? process.env).CS_DEV_PROFILE_ROOT
+  if (!profile) throw new Error('Smoke Electron requires an isolated CS_DEV_PROFILE_ROOT')
+  return electron.launch(options)
+}
+
+export async function closeElectronApp(app: ElectronApplication): Promise<void> {
+  const child = app.process()
+  let forced = false
+  const deadline = setTimeout(() => {
+    if (child.exitCode !== null || child.signalCode !== null) return
+    forced = true
+    child.kill('SIGKILL')
+  }, 15_000)
+  try {
+    await app.close()
+    if (forced) throw new Error('Owned Electron did not quit within 15 seconds; cleanup terminated it')
+  } finally {
+    clearTimeout(deadline)
+  }
+}
+
 export const test = base.extend<ElectronFixtures>({
   extraElectronArgs: [[], { option: true }],
   electronApp: async ({ extraElectronArgs, trace }, use, testInfo) => {
@@ -40,7 +62,7 @@ export const test = base.extend<ElectronFixtures>({
       CS_DEV_USER_DATA_SUFFIX: profileSuffix
     }
     delete env.ELECTRON_RUN_AS_NODE
-    const electronApp = await electron.launch({
+    const electronApp = await launchSmokeElectron({
       args: ['.', '--disable-gpu', ...extraElectronArgs],
       env: Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
       timeout: 60000
@@ -74,7 +96,7 @@ export const test = base.extend<ElectronFixtures>({
       }
       if (recordTrace)
         await electronApp.context().tracing.stop(failed ? { path: testInfo.outputPath('trace.zip') } : undefined)
-      await electronApp.close()
+      await closeElectronApp(electronApp)
       if (failed) await cp(logsPath, testInfo.outputPath('main-logs'), { recursive: true })
       await rm(userData, { recursive: true, force: true, maxRetries: 3 })
       await rm(profile, { recursive: true, force: true, maxRetries: 3 })

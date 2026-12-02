@@ -33,7 +33,27 @@ const providers = readProviderRegistry('/path/to/providers.json')
 const overrides = readProviderModelRegistry('/path/to/provider-models.json')
 ```
 
-## Schema Types
+The Node loader reads lazily, shares the portable lookup indexes, and releases cached
+data after its idle timeout. `readModelRegistry`, `readProviderRegistry`, and
+`readProviderModelRegistry` remain available for one-shot reads. When the loader
+receives in-memory `fallbacks`, it retries a failed file on the first access after
+`idleTtlMs`. The optional `onFallback` and `onDiskLoad` hooks report fallback
+attempts and successful reads from disk, respectively.
+
+## Compatibility and platform boundaries
+
+- Package versions describe the public JavaScript/TypeScript API.
+- `REGISTRY_SCHEMA_VERSION` describes the remote JSON publication lane.
+- `REGISTRY_MIN_APP_VERSION` is the Desktop semantic floor for that lane, not a
+  Mobile application version or proof that another runtime supports every field.
+- `CatalogManifestSchema` and file/schema constants are available from the core.
+  The existing Desktop `isCatalogManifestCompatible(manifest, appVersion)` policy
+  remains in `/node`; Mobile owns download admission and old-cache restoration.
+- The root and data entries support ESM, CommonJS and React Native export conditions.
+  They contain no Node filesystem or Electron imports. Actual Expo/device acceptance
+  remains part of a consuming application's integration checks.
+
+## Development
 
 ```typescript
 import type {

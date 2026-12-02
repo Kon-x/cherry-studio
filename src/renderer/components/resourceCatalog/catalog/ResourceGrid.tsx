@@ -1,17 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import {
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  Import,
-  LayoutGrid,
-  Library,
-  Pencil,
-  Plus,
-  Rows2,
-  Tag,
-  Trash2
-} from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Import, Library, Pencil, Plus, Tag, Trash2 } from 'lucide-react'
 import type { FC, ReactNode, RefObject } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -81,8 +69,8 @@ interface Props {
   /** Settings variant only: page heading rendered above the search row. */
   title?: ReactNode
   description?: ReactNode
+  headerActions?: ReactNode
   toolbarFooter?: ReactNode
-  allowColumnToggle?: boolean
 }
 
 function getGridColumnCount(width: number) {
@@ -181,8 +169,8 @@ export const ResourceGrid: FC<Props> = ({
   variant = 'library',
   title,
   description,
-  toolbarFooter,
-  allowColumnToggle = false
+  headerActions,
+  toolbarFooter
 }) => {
   const { t } = useTranslation()
   const hasNoMatches = Boolean(search) || hasHiddenResources
@@ -192,12 +180,8 @@ export const ResourceGrid: FC<Props> = ({
   })
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  const responsiveColumnCount = useGridColumnCount(isSettings ? contentRef : scrollRef)
-  const [preferredColumns, setPreferredColumns] = useState<1 | 2>(1)
-  const columnCount = isSettings
-    ? Math.min(allowColumnToggle ? preferredColumns : 1, responsiveColumnCount)
-    : responsiveColumnCount
-  const layoutLabel = t(columnCount === 1 ? 'common.layout.two_columns' : 'common.layout.single_column')
+  const responsiveColumnCount = useGridColumnCount(contentRef)
+  const columnCount = isSettings ? 1 : responsiveColumnCount
   const [showAllGroups, setShowAllGroups] = useState(false)
   const [createGroupDialogOpen, setCreateGroupDialogOpen] = useState(false)
   const [renamingGroup, setRenamingGroup] = useState<GroupItem | null>(null)
@@ -314,7 +298,19 @@ export const ResourceGrid: FC<Props> = ({
       value={search}
       onValueChange={onSearchChange}
       placeholder={t('library.toolbar.search_placeholder')}
-      className="max-w-64 flex-1"
+      className="min-w-0 max-w-64 flex-1"
+    />
+  )
+
+  const settingsSearchInput = (
+    <CollapsibleSearchBar
+      onSearch={onSearchChange}
+      value={search}
+      placeholder={t('library.toolbar.search_placeholder')}
+      tooltip={t('common.search')}
+      maxWidth={220}
+      collapsedSize={30}
+      style={{ borderRadius: 8 }}
     />
   )
 
@@ -323,30 +319,25 @@ export const ResourceGrid: FC<Props> = ({
       <div
         className={cn(
           'flex shrink-0 flex-col',
-          isSettings ? 'mx-auto w-[calc(100%-3rem)] max-w-3xl' : 'border-b border-border-subtle'
+          isSettings ? 'mx-auto w-[calc(100%-3rem)] max-w-5xl' : 'border-b border-border-subtle'
         )}>
         {isSettings ? (
-          <div className="flex min-w-0 items-center justify-between gap-4">
+          <div className={cn('flex min-w-0 items-center justify-between gap-4')}>
             <div className="min-w-0">
               <div className="flex min-w-0 items-center gap-1.5">
                 <SettingTitle className="shrink-0">
                   <span>{title}</span>
                 </SettingTitle>
-                <CollapsibleSearchBar
-                  onSearch={onSearchChange}
-                  value={search}
-                  placeholder={t('library.toolbar.search_placeholder')}
-                  tooltip={t('common.search')}
-                  maxWidth={220}
-                  collapsedSize={30}
-                  style={{ borderRadius: 8 }}
-                />
+                {settingsSearchInput}
               </div>
               {description ? (
                 <SettingDescription className="mt-1 text-sm leading-5">{description}</SettingDescription>
               ) : null}
             </div>
-            <div className="shrink-0">{addActions}</div>
+            <div className="flex min-w-0 shrink-0 items-center justify-end gap-2">
+              {headerActions}
+              {addActions}
+            </div>
           </div>
         ) : (
           <div className="flex h-12 shrink-0 items-center gap-2 px-5">
@@ -359,29 +350,20 @@ export const ResourceGrid: FC<Props> = ({
           </div>
         )}
 
-        {toolbarFooter || (isSettings && (toolbarLeading || allowColumnToggle)) ? (
+        {toolbarFooter || (isSettings && toolbarLeading) ? (
           <div className="mt-3 flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle">
             {toolbarFooter}
-            {isSettings && (toolbarLeading || allowColumnToggle) && (
-              <div className="ml-auto flex shrink-0 items-center gap-3">
-                {toolbarLeading}
-                {allowColumnToggle && (
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={layoutLabel}
-                    title={layoutLabel}
-                    disabled={responsiveColumnCount < 2}
-                    onClick={() => setPreferredColumns(columnCount === 1 ? 2 : 1)}>
-                    {columnCount === 1 ? <Rows2 size={20} aria-hidden /> : <LayoutGrid size={20} aria-hidden />}
-                  </Button>
-                )}
-              </div>
-            )}
+            {isSettings && toolbarLeading ? (
+              <div className="ml-auto flex shrink-0 items-center gap-3">{toolbarLeading}</div>
+            ) : null}
           </div>
         ) : null}
         {showGroupToolbar && (
-          <div className="flex items-center overflow-x-auto px-2 pt-1 pb-2 [&::-webkit-scrollbar]:h-0">
+          <div
+            className={cn(
+              'flex items-center overflow-x-auto pt-1 pb-2 [&::-webkit-scrollbar]:h-0',
+              !isSettings && toolbarLeading ? 'px-5' : 'px-2'
+            )}>
             <div
               className={
                 toolbarLeading
@@ -499,13 +481,13 @@ export const ResourceGrid: FC<Props> = ({
 
       <ScrollArea
         viewportProps={{ ref: scrollRef }}
-        className={cn('min-h-0 flex-1', isSettings ? 'px-6 pt-4 pb-6' : 'px-5 py-4')}>
-        <div ref={contentRef} className={cn(isSettings && 'mx-auto w-full max-w-3xl')}>
+        className="min-h-0 flex-1"
+        contentProps={{ className: isSettings ? 'px-6 pt-4 pb-6' : 'px-5 py-4' }}>
+        <div ref={contentRef} className={cn(isSettings && 'mx-auto w-full max-w-5xl')}>
           {isLoading ? (
             <ResourceGridLoadingState columnCount={columnCount} />
           ) : resources.length === 0 ? (
             <EmptyState
-              preset={hasNoMatches ? 'no-result' : 'no-resource'}
               title={hasNoMatches ? t('library.empty_state.no_match_title') : t('library.empty_state.title')}
               description={
                 hasNoMatches ? t('library.empty_state.no_match_description') : t('library.empty_state.description')
@@ -601,7 +583,7 @@ function VirtualizedResourceGrid({
             key={virtualRow.key}
             ref={rowVirtualizer.measureElement}
             data-index={virtualRow.index}
-            className="grid gap-3 pb-3"
+            className={cn('grid gap-3 pb-3')}
             style={{
               position: 'absolute',
               top: 0,

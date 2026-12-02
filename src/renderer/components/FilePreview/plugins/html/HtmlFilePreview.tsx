@@ -93,6 +93,7 @@ function HtmlPreviewEmpty() {
 }
 
 interface HtmlPreviewContentProps {
+  location?: FilePreviewPluginProps['location']
   loadState: HtmlFileLoadState
   fileName: string
   baseUrl: string
@@ -100,7 +101,14 @@ interface HtmlPreviewContentProps {
   previewType: FilePreviewType
 }
 
-function HtmlPreviewContent({ loadState, fileName, baseUrl, mode, previewType }: HtmlPreviewContentProps): ReactNode {
+function HtmlPreviewContent({
+  loadState,
+  fileName,
+  baseUrl,
+  mode,
+  previewType,
+  location
+}: HtmlPreviewContentProps): ReactNode {
   if (loadState.status === 'loading') return <HtmlPreviewLoading />
   if (loadState.status === 'error') return <HtmlPreviewError />
   if (loadState.status === 'too_large') return <HtmlPreviewTooLarge />
@@ -110,6 +118,7 @@ function HtmlPreviewContent({ loadState, fileName, baseUrl, mode, previewType }:
       <div className="flex min-h-full w-full">
         <Suspense fallback={<HtmlPreviewLoading />}>
           <FileEditor
+            location={location}
             value={loadState.content}
             fileName={fileName}
             wrapLines
@@ -145,13 +154,19 @@ export default function HtmlFilePreview({
   metadata,
   metadataRequest,
   refreshKey,
-  type = 'file'
+  type = 'file',
+  location
 }: FilePreviewPluginProps) {
-  const [mode, setMode] = useState<HtmlFilePreviewMode>('preview')
+  const [mode, setMode] = useState<HtmlFilePreviewMode>(location ? 'source' : 'preview')
   const [loadState, setLoadState] = useState<HtmlFileLoadState>({ status: 'loading' })
   const sourceMetadata = metadataRequest ?? metadata.size
   const baseUrl = useMemo(() => toSafeFileUrl(filePath, getFilePreviewExtension(filePath)), [filePath])
-  const effectiveMode = type === 'artifact' ? 'preview' : mode
+  const [previousLocation, setPreviousLocation] = useState(location)
+  if (previousLocation !== location) {
+    setPreviousLocation(location)
+    setMode(location ? 'source' : 'preview')
+  }
+  const effectiveMode = type === 'artifact' ? (location ? 'source' : 'preview') : mode
 
   useLayoutEffect(() => {
     let cancelled = false
@@ -192,6 +207,7 @@ export default function HtmlFilePreview({
       ) : null}
       <FilePreviewLayout.Content>
         <HtmlPreviewContent
+          location={location}
           loadState={loadState}
           fileName={fileName}
           baseUrl={baseUrl}

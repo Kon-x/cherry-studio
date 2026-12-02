@@ -5,15 +5,21 @@ import i18next from 'i18next'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { Route as MarketplaceRoute } from '@renderer/routes/settings/mcp/marketplaces'
-
 vi.mock('@cherrystudio/ui', async (importOriginal) => importOriginal())
 vi.mock('@renderer/hooks/useBuiltinMcpCatalog', () => ({
   useBuiltinMcpCatalog: () => ({ presets: [], mcpServers: [], adding: new Set(), isLoading: false })
 }))
-
 beforeEach(async () => {
   await i18next.changeLanguage('en-us')
   vi.stubGlobal('scrollTo', vi.fn())
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
 })
 afterEach(() => {
   cleanup()

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { ToastAction } from '@cherrystudio/ui'
 import { loggerService } from '@logger'
 import { dataApiService } from '@renderer/data/DataApiService'
-import { useInvalidateCache, useMutation } from '@renderer/data/hooks/useDataApi'
+import { useInvalidateCache, useMutation, useWriteCache } from '@renderer/data/hooks/useDataApi'
 import { requestBatchedFileMutation } from '@renderer/services/fileBatchMutation'
 import { openRoute } from '@renderer/services/mainWindowNavigation'
 import { toast } from '@renderer/services/toast'
@@ -151,6 +151,7 @@ function useDataArchiveActions(
   refresh: () => Promise<unknown>,
   buildRestoreSuccessAction?: (item: ArchiveItem) => ToastAction
 ) {
+  const writeCache = useWriteCache()
   const { t } = useTranslation()
   const runAction = useArchiveActionRunner()
   const [pendingRestoreId, setPendingRestoreId] = useState<string | null>(null)
@@ -162,7 +163,15 @@ function useDataArchiveActions(
   const deleteMutation = useMutation('DELETE', `/${domain}/:id`)
 
   const restoreItem = (item: ArchiveItem) =>
-    reconcileNotFound(() => restoreMutation.trigger({ params: { id: item.id } }), refresh, `/${domain}/${item.id}`)
+    reconcileNotFound(
+      async () => {
+        const restored = await restoreMutation.trigger({ params: { id: item.id } })
+        if (domain === 'topics') await writeCache(`/topics/${item.id}`, restored)
+        return restored
+      },
+      refresh,
+      `/${domain}/${item.id}`
+    )
 
   const handleRestore = async (item: ArchiveItem) => {
     setPendingRestoreId(item.id)

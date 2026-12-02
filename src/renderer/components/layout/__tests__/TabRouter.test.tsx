@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useNavigate } from '@tanstack/react-router'
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import * as React from 'react'
@@ -9,6 +10,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { PageSidePanel } from '@cherrystudio/ui/components/composites/page-side-panel'
 import { Combobox } from '@cherrystudio/ui/components/primitives/combobox'
 import { Dialog, DialogContent } from '@cherrystudio/ui/components/primitives/dialog'
+import { TabsContext, type TabsContextValue, useIsActiveTab } from '@renderer/hooks/tab'
 import type { Tab } from '@shared/data/cache/cacheValueTypes'
 
 const knobs = vi.hoisted(() => ({
@@ -45,13 +47,13 @@ vi.mock('@renderer/routeTree.gen', async () => {
     )
   }
   const root = createRootRoute()
-  const routes = ['/a', '/b', '/app/chat', '/app/agents', '/app/mini-app/$appId'].map((path) =>
+  const routes = ['/a', '/b', '/app/chat', '/app/files', '/app/mini-app/$appId'].map((path) =>
     createRoute({
       getParentRoute: () => root,
       path,
       component: Page,
       validateSearch: (search) => search,
-      beforeLoad: () => (path === '/app/agents' ? knobs.pending : undefined)
+      beforeLoad: () => (path === '/app/files' ? knobs.pending : undefined)
     })
   )
   return { routeTree: root.addChildren(routes) }
@@ -82,17 +84,6 @@ afterEach(() => {
   knobs.renderPage = () => null
   knobs.pending = undefined
   vi.clearAllMocks()
-})
-
-describe('TabRouter portal container', () => {
-  it('provides the tab root as a scoped portal container, not document.body', async () => {
-    render(<TabRouter tab={tab('a', '/a')} isActive onUrlChange={() => {}} />)
-
-    await waitFor(() =>
-      expect(screen.getByTestId('router-provider')).toHaveAttribute('data-has-portal-container', 'true')
-    )
-    expect(screen.getByTestId('router-provider')).toHaveAttribute('data-portal-container-is-body', 'false')
-  })
 })
 
 describe('TabRouter PageSidePanel portal isolation', () => {
@@ -227,6 +218,25 @@ describe('TabRouter PageSidePanel portal isolation', () => {
 })
 
 describe('TabRouter', () => {
+  it('keeps internal navigation interactive while its tab URL is being persisted', async () => {
+    function NavigatePage() {
+      const navigate = useNavigate()
+      return (
+        <button type="button" onClick={() => void navigate({ to: '/app/chat' })}>
+          Navigate internally
+        </button>
+      )
+    }
+    knobs.renderPage = () => <NavigatePage />
+    const onUrlChange = vi.fn()
+    const { rerender } = render(<TabRouter tab={tab('route-tab', '/a')} isActive onUrlChange={onUrlChange} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Navigate internally' }))
+    await waitFor(() => expect(screen.getByTestId('router-provider')).toHaveAttribute('data-router-url', '/app/chat'))
+    expect(screen.queryByTestId('tab-route-transition-cover')).not.toBeInTheDocument()
+    rerender(<TabRouter tab={tab('route-tab', '/app/chat')} isActive onUrlChange={onUrlChange} />)
+    expect(screen.queryByTestId('tab-route-transition-cover')).not.toBeInTheDocument()
+  })
+
   it('shows the latest external-store value after a hidden tab becomes visible', async () => {
     let targetLanguage = 'en'
     const listeners = new Set<() => void>()
@@ -325,7 +335,7 @@ describe('TabRouter', () => {
   it('navigates from a bound session to an external Agent entry', async () => {
     const { rerender } = render(
       <TabRouter
-        tab={tab('agents-tab', '/app/agents?sessionId=directory-session', {
+        tab={tab('agents-tab', '/app/files?sessionId=directory-session', {
           title: 'Work',
           lastAccessTime: 1,
           isDormant: false
@@ -338,7 +348,7 @@ describe('TabRouter', () => {
 
     rerender(
       <TabRouter
-        tab={tab('agents-tab', '/app/agents?agentId=agent-1', {
+        tab={tab('agents-tab', '/app/files?agentId=agent-1', {
           title: 'Code Reviewer',
           lastAccessTime: 1,
           isDormant: false
@@ -349,7 +359,7 @@ describe('TabRouter', () => {
     )
 
     await waitFor(() =>
-      expect(screen.getByTestId('router-provider')).toHaveAttribute('data-router-url', '/app/agents?agentId=agent-1')
+      expect(screen.getByTestId('router-provider')).toHaveAttribute('data-router-url', '/app/files?agentId=agent-1')
     )
   })
 
@@ -364,13 +374,168 @@ describe('TabRouter', () => {
       resolve = done
     })
 
-    rerender(<TabRouter tab={tab('route-tab', '/app/agents')} isActive onUrlChange={() => {}} />)
+    rerender(<TabRouter tab={tab('route-tab', '/app/files')} isActive onUrlChange={() => {}} />)
 
     expect(screen.getByTestId('tab-route-transition-cover')).toHaveClass('bg-card')
     expect(screen.queryByText('Loading destination')).not.toBeInTheDocument()
 
     await act(async () => resolve())
     await waitFor(() => expect(screen.queryByTestId('tab-route-transition-cover')).not.toBeInTheDocument())
-    expect(screen.getByTestId('router-provider')).toHaveAttribute('data-router-url', '/app/agents')
+    expect(screen.getByTestId('router-provider')).toHaveAttribute('data-router-url', '/app/files')
+  })
+})
+
+describe('TabRouter primary route keep-alive', () => {
+  function RouteStateProbe({ label }: { label: string }) {
+    const [count, setCount] = React.useState(0)
+    const isActiveTab = useIsActiveTab()
+    return (
+      <div data-testid={`probe-${label}`} data-active-tab={String(isActiveTab)} data-count={count}>
+        <button type="button" onClick={() => setCount((c) => c + 1)}>
+          Increment {label}
+        </button>
+      </div>
+    )
+  }
+
+  it('keeps /app/chat and /app/files mounted via Activity and restores slot URL on bare revisit', async () => {
+    knobs.renderPage = (url) => {
+      if (url.startsWith('/app/chat')) return <RouteStateProbe label="chat" />
+      if (url.startsWith('/app/files')) return <RouteStateProbe label="agents" />
+      return null
+    }
+    const onUrlChange = vi.fn()
+    const { container, rerender } = render(
+      <TabRouter tab={tab('main-tab', '/app/chat?topicId=t1')} isActive onUrlChange={onUrlChange} />
+    )
+
+    const chatIncButton = await screen.findByRole('button', { name: 'Increment chat' })
+    fireEvent.click(chatIncButton)
+    expect(screen.getByTestId('probe-chat')).toHaveAttribute('data-count', '1')
+
+    rerender(<TabRouter tab={tab('main-tab', '/app/files?sessionId=s1')} isActive onUrlChange={onUrlChange} />)
+    const agentsIncButton = await screen.findByRole('button', { name: 'Increment agents' })
+    fireEvent.click(agentsIncButton)
+    expect(screen.getByTestId('probe-agents')).toHaveAttribute('data-count', '1')
+
+    // Chat slot remains mounted with preserved state and display:none
+    const chatSlotRoot = container.querySelector('[data-testid="probe-chat"]')?.closest('[class*="relative"]') as
+      | HTMLElement
+      | undefined
+    expect(chatSlotRoot?.style.display).toBe('none')
+
+    // Bare `/app/chat` click restores `/app/chat?topicId=t1` without recreating state or flashing cover
+    onUrlChange.mockClear()
+    rerender(<TabRouter tab={tab('main-tab', '/app/chat')} isActive onUrlChange={onUrlChange} />)
+
+    await waitFor(() => expect(onUrlChange).toHaveBeenCalledWith('/app/chat?topicId=t1'))
+    expect(screen.queryByTestId('tab-route-transition-cover')).not.toBeInTheDocument()
+    expect(screen.getByTestId('probe-chat')).toHaveAttribute('data-count', '1')
+    expect(chatSlotRoot?.style.display).not.toBe('none')
+  })
+
+  it('isolates useIsActiveTab() and PageSidePanel portals across keep-alive route slots in the same tab', async () => {
+    function SlotPage({ url }: { url: string }) {
+      const isChat = url.startsWith('/app/chat')
+      const [open] = React.useState(isChat)
+      return (
+        <>
+          <RouteStateProbe label={isChat ? 'chat' : 'agents'} />
+          {open && <PageSidePanel open onClose={() => {}} title={`panel ${url}`} />}
+        </>
+      )
+    }
+
+    knobs.renderPage = (url) => <SlotPage url={url} />
+    const renderWithTabs = (url: string) => {
+      const current = tab('main-tab', url)
+      const value = { tabs: [current], activeTabId: 'main-tab', activeTab: current } as unknown as TabsContextValue
+      return (
+        <TabsContext value={value}>
+          <TabRouter tab={current} isActive onUrlChange={() => {}} />
+        </TabsContext>
+      )
+    }
+
+    const { container, rerender } = render(renderWithTabs('/app/chat?topicId=t1'))
+    await waitFor(() => expect(screen.getByTestId('probe-chat')).toHaveAttribute('data-active-tab', 'true'))
+    await waitFor(() => expect(container.querySelector('[role="dialog"]')).toBeInTheDocument())
+
+    rerender(renderWithTabs('/app/files?sessionId=s1'))
+    await waitFor(() => expect(screen.getByTestId('probe-agents')).toHaveAttribute('data-active-tab', 'true'))
+    expect(screen.getByTestId('probe-chat')).toHaveAttribute('data-active-tab', 'false')
+
+    const agentsSlotRoot = screen.getByTestId('probe-agents').closest('[class*="relative"]') as HTMLElement
+    const chatSlotRoot = screen.getByTestId('probe-chat').closest('[class*="relative"]') as HTMLElement
+    expect(chatSlotRoot.style.display).toBe('none')
+    expect(chatSlotRoot.querySelector('[role="dialog"]')).toBeInTheDocument()
+    expect(agentsSlotRoot.querySelector('[role="dialog"]')).not.toBeInTheDocument()
+  })
+
+  it('navigates an already-mounted keep-alive slot when given an explicit target query URL', async () => {
+    knobs.renderPage = (url) => <div data-testid="page-url">{url}</div>
+    const { rerender } = render(
+      <TabRouter tab={tab('main-tab', '/app/chat?topicId=t1')} isActive onUrlChange={() => {}} />
+    )
+    await waitFor(() => expect(screen.getByTestId('page-url')).toHaveTextContent('/app/chat?topicId=t1'))
+
+    rerender(<TabRouter tab={tab('main-tab', '/app/files?sessionId=s1')} isActive onUrlChange={() => {}} />)
+    await screen.findByText('/app/files?sessionId=s1')
+
+    rerender(<TabRouter tab={tab('main-tab', '/app/chat?topicId=t2')} isActive onUrlChange={() => {}} />)
+    await waitFor(() => expect(screen.getByText('/app/chat?topicId=t2')).toBeInTheDocument())
+  })
+
+  it('intercepts in-router cross-slot navigate() before committing foreign routes so originating slot state stays intact', async () => {
+    let agentsMountCount = 0
+    function CrossSlotChatPage() {
+      const navigate = useNavigate()
+      return (
+        <div>
+          <RouteStateProbe label="chat" />
+          <button
+            type="button"
+            onClick={() => void navigate({ to: '/app/files', search: { sessionId: 's-from-chat' } as never })}>
+            Jump to agents
+          </button>
+        </div>
+      )
+    }
+    function TrackedAgentsPage() {
+      React.useEffect(() => {
+        agentsMountCount += 1
+      }, [])
+      return <RouteStateProbe label="agents" />
+    }
+
+    knobs.renderPage = (url) => {
+      if (url.startsWith('/app/chat')) return <CrossSlotChatPage />
+      if (url.startsWith('/app/files')) return <TrackedAgentsPage />
+      return null
+    }
+
+    const onUrlChange = vi.fn()
+    const { rerender } = render(
+      <TabRouter tab={tab('main-tab', '/app/chat?topicId=t1')} isActive onUrlChange={onUrlChange} />
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Increment chat' }))
+    expect(screen.getByTestId('probe-chat')).toHaveAttribute('data-count', '1')
+
+    onUrlChange.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to agents' }))
+
+    await waitFor(() => expect(screen.getByTestId('probe-agents')).toBeInTheDocument())
+    expect(onUrlChange).toHaveBeenCalledWith('/app/files?sessionId=s-from-chat')
+    // Originating chat slot was hidden in place without unmounting or mounting Agents inside it
+    expect(screen.getByTestId('probe-chat')).toHaveAttribute('data-count', '1')
+    expect(agentsMountCount).toBe(1)
+
+    // Bare revisit with trailing `?` also restores `/app/chat?topicId=t1`
+    rerender(<TabRouter tab={tab('main-tab', '/app/files?sessionId=s-from-chat')} isActive onUrlChange={onUrlChange} />)
+    onUrlChange.mockClear()
+    rerender(<TabRouter tab={tab('main-tab', '/app/chat?')} isActive onUrlChange={onUrlChange} />)
+    await waitFor(() => expect(onUrlChange).toHaveBeenCalledWith('/app/chat?topicId=t1'))
+    expect(screen.getByTestId('probe-chat')).toHaveAttribute('data-count', '1')
   })
 })

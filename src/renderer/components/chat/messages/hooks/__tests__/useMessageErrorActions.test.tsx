@@ -4,22 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageListItem } from '../../types'
 
 const mocks = vi.hoisted(() => ({
-  cache: new Map<string, unknown>(),
   classifyErrorByAI: vi.fn(),
   diagnosisModuleEvaluated: vi.fn(),
   errorDetailModuleEvaluated: vi.fn(),
   showErrorDetailPopup: vi.fn()
-}))
-
-vi.mock('@data/CacheService', () => ({
-  cacheService: {
-    deleteCasual: vi.fn((key: string) => mocks.cache.delete(key)),
-    getCasual: vi.fn((key: string) => mocks.cache.get(key)),
-    setCasual: vi.fn((key: string, value: unknown) => {
-      mocks.cache.set(key, value)
-      return true
-    })
-  }
 }))
 
 vi.mock('@renderer/utils/errorDiagnosis', () => {
@@ -32,7 +20,6 @@ vi.mock('@renderer/components/ErrorDetailModal', () => {
   return { showErrorDetailPopup: mocks.showErrorDetailPopup }
 })
 
-const { cacheService } = await import('@data/CacheService')
 const { useMessageErrorActions } = await import('../useMessageErrorActions')
 const modulesEvaluatedDuringHookImport = {
   diagnosis: mocks.diagnosisModuleEvaluated.mock.calls.length,
@@ -41,7 +28,6 @@ const modulesEvaluatedDuringHookImport = {
 
 describe('useMessageErrorActions', () => {
   beforeEach(() => {
-    mocks.cache.clear()
     mocks.classifyErrorByAI.mockReset()
     mocks.showErrorDetailPopup.mockReset()
     vi.clearAllMocks()
@@ -72,7 +58,7 @@ describe('useMessageErrorActions', () => {
     expect(mocks.errorDetailModuleEvaluated).toHaveBeenCalledOnce()
   })
 
-  it('evicts failed AI diagnosis promises so transient failures can retry', async () => {
+  it('allows retrying AI diagnosis after a transient failure', async () => {
     const error = { message: 'provider unavailable', name: 'ProviderError', stack: '' }
     const message = {
       id: 'message-1',
@@ -89,7 +75,6 @@ describe('useMessageErrorActions', () => {
       result.current.diagnoseMessageError?.({ message, partId: 'part-1', error, language: 'en-US' })
     ).rejects.toThrow('network')
 
-    expect(cacheService.deleteCasual).toHaveBeenCalledWith('error.classify.provider unavailable:en-US')
     await expect(
       result.current.diagnoseMessageError?.({ message, partId: 'part-1', error, language: 'en-US' })
     ).resolves.toBe('retry succeeded')

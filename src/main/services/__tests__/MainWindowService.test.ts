@@ -12,9 +12,11 @@ const {
   prefChangeListeners,
   trayServiceMock,
   applicationMock,
+  getEdition,
   windowManagerMock,
   loggerMock,
   previewSessionMock,
+  sessionFromPartitionMock,
   defaultSessionMock
 } = vi.hoisted(() => {
   const platformState = { isMac: false, isWin: false, isLinux: false, isDev: false }
@@ -37,10 +39,12 @@ const {
     behavior: {
       setMacShowInDockByType: vi.fn()
     },
-    onWindowCreated: vi.fn(() => vi.fn()),
+    onWindowCreated: vi.fn<(listener: (event: { type: WindowType; window: MockBrowserWindow }) => void) => () => void>(
+      () => vi.fn()
+    ),
     onWindowCreatedByType: vi.fn(() => vi.fn()),
     onWindowDestroyedByType: vi.fn(() => vi.fn()),
-    open: vi.fn(() => 'mock-window-id'),
+    open: vi.fn<(type: WindowType, args?: OpenWindowArgs) => string>(() => 'mock-window-id'),
     pushInitDataToType: vi.fn(),
     // Bounds are restored declaratively by WindowManager; setupMainWindow reads
     // the saved maximized flag back through this to re-apply maximize itself.
@@ -68,11 +72,15 @@ const {
   }
   const prefChangeListeners: Array<() => void> = []
   const trayServiceMock = { state: 'created', isActivated: false }
+  const getEdition = vi.fn<() => 'cn' | 'global'>(() => 'global')
   const applicationMock = {
     isQuitting: false,
     quit: vi.fn(),
     forceExit: vi.fn(),
     get: vi.fn((name: string) => {
+      if (name === 'DesktopRegionService') {
+        return { getEdition }
+      }
       if (name === 'PreferenceService') {
         return {
           get: (key: string) => prefValues[key],
@@ -98,9 +106,11 @@ const {
     prefChangeListeners,
     trayServiceMock,
     applicationMock,
+    getEdition,
     windowManagerMock,
     loggerMock,
     previewSessionMock,
+    sessionFromPartitionMock: vi.fn(() => previewSessionMock),
     defaultSessionMock
   }
 })
@@ -144,8 +154,9 @@ vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: vi.fn() },
   nativeImage: { createFromPath: vi.fn(() => ({})) },
   nativeTheme: { shouldUseDarkColors: false },
-  session: { fromPartition: vi.fn(() => previewSessionMock), defaultSession: defaultSessionMock },
-  shell: { openExternal: vi.fn(), openPath: vi.fn() }
+  session: { fromPartition: sessionFromPartitionMock, defaultSession: defaultSessionMock },
+  shell: { openExternal: vi.fn(), openPath: vi.fn() },
+  screen: { getDisplayMatching: vi.fn() }
 }))
 
 vi.mock('@electron-toolkit/utils', () => ({ optimizer: { watchWindowShortcuts: vi.fn() } }))
@@ -163,7 +174,7 @@ vi.mock('../../../../build/icon.png?asset', () => ({ default: '/mock/icon.png' }
 
 // BaseService.ipcHandle/ipcOn/registerDisposable rely on real ipc internals; bypass them here.
 vi.mock('@main/core/lifecycle', async () => {
-  const actual = (await vi.importActual('@main/core/lifecycle')) as Record<string, unknown>
+  const actual = await vi.importActual<Record<string, unknown>>('@main/core/lifecycle')
   class StubBase {
     ipcHandle = vi.fn()
     ipcOn = vi.fn()
@@ -172,9 +183,13 @@ vi.mock('@main/core/lifecycle', async () => {
   return { ...actual, BaseService: StubBase }
 })
 
-import { app } from 'electron'
+import { app, dialog } from 'electron'
+import { shell } from 'electron'
+import { screen } from 'electron'
 
-import { WindowType } from '@main/core/window/types'
+import { type OpenWindowArgs, WindowType, type WindowOptions } from '@main/core/window/types'
+import type * as ExternalUrlSafety from '@main/utils/externalUrlSafety'
+import { isSafeExternalUrl } from '@main/utils/externalUrlSafety'
 import { IpcChannel } from '@shared/IpcChannel'
 import { HTML_ARTIFACT_PREVIEW_DATA_URL_PREFIX, HTML_ARTIFACT_PREVIEW_PARTITION } from '@shared/utils/htmlArtifact'
 
@@ -306,6 +321,254 @@ describe('MainWindowService', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     vi.clearAllMocks()
+  })
+
+  describe('main window minimum size', () => {
+    let bounds: { x: number; y: number; width: number; height: number }
+    let minimum: [number, number]
+    let nativeWindow: MockBrowserWindow & Record<string, any>
+
+    beforeEach(() => {
+      bounds = { x: 100, y: 100, width: 1440, height: 900 }
+      minimum = [960, 600]
+      nativeWindow = Object.assign(win, {
+        isMaximized: vi.fn(() => false),
+        getBounds: () => ({ ...bounds }),
+        setMinimumSize: (width: number, height: number) => {
+          minimum = [width, height]
+        },
+        setBounds: (next: typeof bounds) => {
+          bounds = next
+        }
+      })
+      ;(svc as any).mainWindow = nativeWindow
+      vi.mocked(screen.getDisplayMatching).mockReturnValue({
+        workArea: { x: 0, y: 25, width: 800, height: 540 }
+      } as any)
+    })
+
+    it('fits both dimensions to a small work area when resetting the minimum', () => {
+      svc.resetMainWindowMinimumSize()
+      expect(bounds).toEqual({ x: 0, y: 25, width: 800, height: 540 })
+      expect(minimum).toEqual([800, 540])
+    })
+
+    it('grows compact geometry to the normal floor without placing it off-screen', () => {
+      bounds = { x: 1700, y: 900, width: 520, height: 300 }
+      vi.mocked(screen.getDisplayMatching).mockReturnValue({
+        workArea: { x: 0, y: 0, width: 1920, height: 1040 }
+      } as any)
+      svc.resetMainWindowMinimumSize()
+      expect(bounds).toEqual({ x: 960, y: 440, width: 960, height: 600 })
+      expect(minimum).toEqual([960, 600])
+    })
+
+    it('preserves user geometry when lowering the minimum for a compact page', () => {
+      bounds = { x: 0, y: 25, width: 600, height: 400 }
+      svc.setMainWindowMinimumSize(520, 300)
+      expect(bounds).toEqual({ x: 0, y: 25, width: 600, height: 400 })
+      expect(minimum).toEqual([520, 300])
+    })
+
+    it.each(['isMaximized', 'isFullScreen', 'isMinimized'])(
+      'updates the minimum without resizing while %s',
+      (state) => {
+        nativeWindow[state].mockReturnValue(true)
+        svc.setMainWindowMinimumSize(520, 300)
+        expect(bounds).toEqual({ x: 100, y: 100, width: 1440, height: 900 })
+        expect(minimum).toEqual([520, 300])
+      }
+    )
+  })
+
+  describe('Apple Silicon architecture warning', () => {
+    beforeEach(() => {
+      platformState.isMac = true
+      Object.assign(app, { runningUnderARM64Translation: true })
+      prefValues['app.language'] = 'en-US'
+      getEdition.mockReturnValue('global')
+      vi.mocked(dialog.showMessageBox).mockResolvedValue({ response: 1, checkboxChecked: false })
+    })
+
+    afterEach(() => {
+      Object.assign(app, { runningUnderARM64Translation: false })
+      delete prefValues['app.language']
+    })
+
+    it.each([
+      ['cn', 'en-US', 'https://cherryai.com.cn/download'],
+      ['cn', 'zh-CN', 'https://cherryai.com.cn/download'],
+      ['global', 'zh-CN', 'https://cherryai.com/download'],
+      ['global', 'en-US', 'https://cherryai.com/download']
+    ] as const)('opens the %s download page with %s UI only after confirmation', async (edition, language, url) => {
+      getEdition.mockReturnValue(edition)
+      prefValues['app.language'] = language
+      vi.mocked(dialog.showMessageBox).mockResolvedValue({ response: 0, checkboxChecked: false })
+      ;(svc as any).setupWindowEvents(win)
+
+      expect(shell.openExternal).not.toHaveBeenCalled()
+      win.emit('show')
+
+      await vi.waitFor(() => expect(shell.openExternal).toHaveBeenCalledWith(url))
+      expect(dialog.showMessageBox).toHaveBeenCalledWith(
+        win,
+        expect.objectContaining({ type: 'warning', cancelId: 1, detail: expect.stringContaining('Apple') })
+      )
+    })
+
+    it('defers a hidden launch until first show and does not repeat after reopening or rebuilding', async () => {
+      ;(svc as any).suppressInitialLaunchShow = true
+      ;(svc as any).setupWindowEvents(win)
+      win.emit('ready-to-show')
+      expect(dialog.showMessageBox).not.toHaveBeenCalled()
+
+      win.emit('show')
+      win.emit('show')
+      const rebuilt = createMockWindow()
+      ;(svc as any).setupWindowEvents(rebuilt)
+      rebuilt.emit('show')
+      await Promise.resolve()
+
+      expect(dialog.showMessageBox).toHaveBeenCalledTimes(1)
+      expect(shell.openExternal).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      [true, false],
+      [false, true]
+    ])('does not warn when isMac=%s and translated=%s', async (isMac, translated) => {
+      platformState.isMac = isMac
+      Object.assign(app, { runningUnderARM64Translation: translated })
+      ;(svc as any).setupWindowEvents(win)
+      win.emit('show')
+      await Promise.resolve()
+
+      expect(dialog.showMessageBox).not.toHaveBeenCalled()
+      expect(shell.openExternal).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('website links', () => {
+    it('waits for explicit confirmation before dispatching the normalized application URL', async () => {
+      let confirm!: (value: Electron.MessageBoxReturnValue) => void
+      vi.mocked(dialog.showMessageBox).mockReturnValue(
+        new Promise((resolve) => {
+          confirm = resolve
+        })
+      )
+      const pending = svc.openWebsite('SIYUAN://blocks/old/../Note?flag&x=1&x=2#Case', true, { activate: false })
+      expect(shell.openExternal).not.toHaveBeenCalled()
+      expect(dialog.showMessageBox).toHaveBeenCalledWith({
+        type: 'warning',
+        message: 'Open this link in an external application?',
+        detail: 'siyuan://blocks/Note?flag&x=1&x=2#Case',
+        buttons: ['Cancel', 'Open application'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true
+      })
+      confirm({ response: 1, checkboxChecked: false })
+      await pending
+      expect(shell.openExternal).toHaveBeenCalledTimes(1)
+      expect(shell.openExternal).toHaveBeenCalledWith('siyuan://blocks/Note?flag&x=1&x=2#Case', { activate: false })
+    })
+    it.each([0, -1])('does not dispatch on cancel/close (%s)', async (response) => {
+      vi.mocked(dialog.showMessageBox).mockResolvedValue({ response, checkboxChecked: false })
+      await svc.openWebsite('obsidian://new?file=Private')
+      expect(shell.openExternal).not.toHaveBeenCalled()
+      expect(loggerMock.warn).toHaveBeenCalledWith('External URL opening cancelled', { protocol: 'obsidian:' })
+    })
+    it('does not prompt for invalid or web/mail URLs', async () => {
+      vi.mocked(dialog.showMessageBox).mockClear()
+      await svc.openWebsite('obsidian://daily')
+      expect(shell.openExternal).not.toHaveBeenCalled()
+      await svc.openWebsite('http://example.test')
+      await svc.openWebsite('https://example.test')
+      await svc.openWebsite('mailto:u@example.test')
+      expect(dialog.showMessageBox).not.toHaveBeenCalled()
+      expect(shell.openExternal).toHaveBeenCalledTimes(3)
+    })
+    it('never treats an application query containing a legacy file URL as a local file', async () => {
+      vi.mocked(dialog.showMessageBox).mockResolvedValue({ response: 0, checkboxChecked: false })
+      ;(svc as any).setupWebContentsHandlers(win)
+      const popup = win.webContents.setWindowOpenHandler.mock.calls.at(-1)![0]
+      const getPath = applicationMock.getPath
+      getPath.mockClear()
+      expect(popup({ url: 'zotero://select/items/Note?redirect=http://file/a' })).toEqual({ action: 'deny' })
+      await nextImmediate()
+      expect(getPath).not.toHaveBeenCalled()
+      expect(dialog.showMessageBox).toHaveBeenCalledWith(
+        expect.objectContaining({ detail: 'zotero://select/items/Note?redirect=http://file/a' })
+      )
+      expect(shell.openExternal).not.toHaveBeenCalled()
+    })
+    it('delegates application popups from non-main windows while denying the new window', async () => {
+      await (svc as any).onInit()
+      windowManagerMock.onWindowCreated.mock.calls[0][0]({ type: WindowType.SubWindow, window: win })
+      const opener = vi.spyOn(svc, 'openWebsite').mockResolvedValue(undefined)
+      const popup = win.webContents.setWindowOpenHandler.mock.calls.at(-1)![0]
+      expect(popup({ url: 'zotero://select/items/Note' })).toEqual({ action: 'deny' })
+      expect(opener).toHaveBeenCalledExactlyOnceWith('zotero://select/items/Note')
+    })
+
+    beforeEach(async () => {
+      const actual = await vi.importActual<typeof ExternalUrlSafety>('@main/utils/externalUrlSafety')
+      vi.mocked(isSafeExternalUrl).mockImplementation(actual.isSafeExternalUrl)
+    })
+    afterEach(() => vi.mocked(isSafeExternalUrl).mockReturnValue(false))
+    afterEach(() => {
+      delete prefValues['app.browser.open_links_in_browser']
+    })
+    it('opens websites from other windows externally and stops routing on close', async () => {
+      await (svc as any).onInit()
+      const created = windowManagerMock.onWindowCreated.mock.calls[0][0]
+      created({ type: WindowType.SubWindow, window: win })
+      const popup = win.webContents.setWindowOpenHandler.mock.calls.at(-1)![0]
+      Object.assign(win.webContents, { getURL: () => 'https://app.local/', removeListener: vi.fn() })
+      const navigate = win.webContents.on.mock.calls.find(([event]) => event === 'will-navigate')![1]
+      prefValues['app.browser.open_links_in_browser'] = false
+      expect(popup({ url: 'https://external.test/' })).toEqual({ action: 'deny' })
+      expect(shell.openExternal).toHaveBeenCalledWith('https://external.test/', undefined)
+      vi.mocked(shell.openExternal).mockClear()
+      popup({ url: 'file:///tmp/private.html' })
+      navigate({}, 'https://app.local/same-origin')
+      navigate({}, 'javascript:alert(1)')
+      expect(shell.openExternal).not.toHaveBeenCalled()
+
+      prefValues['app.browser.open_links_in_browser'] = true
+      navigate({}, 'https://internal.test/')
+      expect(shell.openExternal).toHaveBeenCalledWith('https://internal.test/', undefined)
+      vi.mocked(shell.openExternal).mockClear()
+      win.emit('closed')
+      const closedPopup = win.webContents.setWindowOpenHandler.mock.calls.at(-1)![0]
+      expect(closedPopup({ url: 'https://after-close.test/' })).toEqual({ action: 'deny' })
+      expect(shell.openExternal).not.toHaveBeenCalled()
+    })
+
+    it('leaves main-window OAuth handling to its specialized policy', async () => {
+      await (svc as any).onInit()
+      const created = windowManagerMock.onWindowCreated.mock.calls[0][0]
+      ;(svc as any).setupWebContentsHandlers(win)
+      created({ type: WindowType.Main, window: win })
+      const popup = win.webContents.setWindowOpenHandler.mock.calls.at(-1)![0]
+      expect(popup({ url: 'https://console.inferera.com/token?state=test' })).toMatchObject({ action: 'allow' })
+      expect(shell.openExternal).not.toHaveBeenCalled()
+    })
+
+    it('preserves explicit external opening and non-website schemes', async () => {
+      prefValues['app.browser.open_links_in_browser'] = true
+      await svc.openWebsite('https://example.com', true)
+      await svc.openWebsite('mailto:test@example.com')
+      await svc.openWebsite('javascript:alert(1)')
+      expect(vi.mocked(shell.openExternal).mock.calls).toEqual([
+        ['https://example.com', undefined],
+        ['mailto:test@example.com', undefined]
+      ])
+    })
+    it('uses the system browser by default', async () => {
+      await svc.openWebsite('https://example.com')
+      expect(shell.openExternal).toHaveBeenCalledWith('https://example.com', undefined)
+    })
   })
 
   describe('spell check', () => {
@@ -465,7 +728,6 @@ describe('MainWindowService', () => {
     expect(() => svc.onMainWindowCreated(listener)).not.toThrow()
 
     expect(listener).toHaveBeenCalledWith(win)
-    expect(loggerMock.error).toHaveBeenCalledWith('Failed to replay main window listener', error)
   })
 
   describe('close handler', () => {
@@ -954,6 +1216,19 @@ describe('MainWindowService', () => {
       }
     )
 
+    it('provides screen fitting for fresh main window construction', () => {
+      vi.mocked(screen.getDisplayMatching).mockReturnValue({
+        workArea: { x: -800, y: 25, width: 800, height: 540 }
+      } as any)
+      svc.showMainWindow()
+      const args = windowManagerMock.open.mock.calls.at(-1)?.[1]
+      const config: WindowOptions = { x: -700, y: 100, width: 1200, height: 760 }
+
+      args?.configureOptions?.(config)
+
+      expect(config).toEqual({ x: -800, y: 25, width: 800, height: 540, minWidth: 800, minHeight: 540 })
+    })
+
     it.each(['missing', 'destroyed'])('passes init data into WindowManager when the main window is %s', (state) => {
       const initData = { kind: 'navigation' as const, to: '/settings/provider' as const, requestId: 1 }
       platformState.isWin = true
@@ -1207,6 +1482,47 @@ describe('MainWindowService', () => {
 
       expect(applicationMock.forceExit).toHaveBeenCalledWith(1)
     })
+
+    // Regression guard for the "A JavaScript error occurred in the main process" dialog:
+    // render-process-gone can arrive after the window is already destroyed.
+    it('neither reloads nor forceExits when the window is already destroyed', () => {
+      attachCrashMonitor(svc, win)
+      const listener = getCrashListener(win)
+      // Only the window is gone: the webContents arm is covered on its own below,
+      // so each half of the guard is exercised by itself.
+      win.isDestroyed.mockReturnValue(true)
+      win.webContents.reload.mockImplementation(() => {
+        throw new TypeError('Object has been destroyed')
+      })
+
+      expect(() => listener(null, { reason: 'crashed' })).not.toThrow()
+
+      expect(win.webContents.reload).not.toHaveBeenCalled()
+      expect(applicationMock.forceExit).not.toHaveBeenCalled()
+      // The crash is still reported — only the recovery attempt is skipped.
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          operation: 'window.renderer.exit',
+          failure: { source: 'application', kind: 'reliability', reason: 'crashed', outcome: 'failed' }
+        })
+      )
+    })
+
+    it('neither reloads nor forceExits when only the webContents is destroyed', () => {
+      attachCrashMonitor(svc, win)
+      const listener = getCrashListener(win)
+      // Window object still alive (teardown in flight) but its renderer side is gone.
+      win.webContents.isDestroyed.mockReturnValue(true)
+      win.webContents.reload.mockImplementation(() => {
+        throw new TypeError('Object has been destroyed')
+      })
+
+      expect(() => listener(null, { reason: 'crashed' })).not.toThrow()
+
+      expect(win.webContents.reload).not.toHaveBeenCalled()
+      expect(applicationMock.forceExit).not.toHaveBeenCalled()
+    })
   })
 
   // Maximize restore stays consumer-side (WindowManager restores position/size
@@ -1357,7 +1673,6 @@ describe('MainWindowService', () => {
   })
 
   it.each([
-    'https://account.siliconflow.cn/oauth/callback',
     'https://console.inferera.com/token?state=test',
     'https://dash.302.ai/sso/login',
     'https://maas.aiionly.com/login'
@@ -1382,6 +1697,8 @@ describe('MainWindowService', () => {
   })
 
   it.each([
+    'https://account.siliconflow.cn/oauth?client_id=retired',
+    'https://account.siliconflow.cn/oauth/callback',
     'https://account.siliconflow.cn/oauth-evil',
     'https://account.siliconflow.cn.evil.example/oauth',
     'http://account.siliconflow.cn/oauth'

@@ -1,0 +1,5 @@
+# Bilingual-pair consistency record (docs/dev/i18n/README.md).
+# After editing either side, update its counterpart and re-record with:
+#   pnpm docs:check-pairing --write .agents/notes/proposed/process/2026-11-13-release-build-performance.md
+2026-11-13-release-build-performance.md: dd2443b43b52a40e17849a35aa01506f45d5d20e
+2026-11-13-release-build-performance.zh.md: 98c033998cdbdcf125fd01b1a9fc63e75d33f9c0

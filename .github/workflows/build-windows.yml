@@ -86,7 +86,7 @@ jobs:
         run: pnpm config set store-dir '${{ runner.temp }}/pnpm-store'
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --config.package-import-method=copy
 
       - name: Discover Electron tests
         run: pnpm exec playwright test --list
@@ -110,6 +110,8 @@ jobs:
           Get-Content package-validation/contents.json
 
       - name: Test retained Electron workflows
+        env:
+          E2E_RIPGREP_BIN: ${{ github.workspace }}/resources/binaries/win32-x64/rg.exe
         run: pnpm test:e2e
 
       - name: Upload Electron verification evidence

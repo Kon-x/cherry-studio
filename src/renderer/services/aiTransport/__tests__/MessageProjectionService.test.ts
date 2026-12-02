@@ -1,9 +1,17 @@
+import { MockDataApiUtils } from '@test-mocks/renderer/DataApiService'
 import { projectionIpc } from '@test-mocks/renderer/ProjectionIpc'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { MessageProjectionUpdate, MessageProjectionView, ProjectionTarget } from '@shared/ai/messageProjection'
+import type {
+  LivePartPatch,
+  TimelinePlacement,
+  MessageProjectionUpdate,
+  MessageProjectionView,
+  ProjectionTarget
+} from '@shared/ai/messageProjection'
 
 import { MessageProjectionService } from '../MessageProjectionService'
+import { toolResultService } from '../ToolResultService'
 
 const flush = async () => {
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -24,8 +32,153 @@ const append = (revision: number, text: string): MessageProjectionUpdate => ({
   order: ['m']
 })
 
+it('refreshes changed tool details without discarding another message or topic', async () => {
+  const ipc = projectionIpc()
+  const projectionRequest = ipc.request.getMockImplementation()!
+  let output = 'before'
+  ipc.request.mockImplementation(async (route, input) =>
+    route === 'ai.tool.get_result'
+      ? { ok: true, data: { status: 'ready', purpose: 'preview', output, truncated: false } }
+      : projectionRequest(route, input)
+  )
+  const store = new MessageProjectionService()
+  const stop = store.subscribe(target, () => {})
+  ipc.attachments[0].resolve(base)
+  await flush()
+  const changed = { topicId: target.topicId, messageId: 'changed', toolCallId: 'tool' }
+  const earlier = { ...changed, messageId: 'earlier' }
+  const other = { ...changed, topicId: 'other-topic' }
+  const releaseOther = toolResultService.retainTopic(other.topicId)
+  for (const ref of [changed, earlier, other]) await toolResultService.read(ref)
+
+  MockDataApiUtils.emitDataChange([
+    {
+      endpoint: '/topics/:topicId/messages',
+      kind: 'projection',
+      routeParams: { topicId: target.topicId },
+      entityIds: [changed.messageId]
+    }
+  ])
+  expect(toolResultService.getSnapshot(changed)).toEqual({ status: 'idle' })
+  expect(toolResultService.getSnapshot(earlier)).toMatchObject({ status: 'ready', output: 'before' })
+  expect(toolResultService.getSnapshot(other)).toMatchObject({ status: 'ready', output: 'before' })
+  output = 'after'
+  expect(await toolResultService.read(changed)).toMatchObject({ status: 'ready', output: 'after' })
+  stop()
+  expect(toolResultService.getSnapshot(changed)).toEqual({ status: 'idle' })
+  expect(toolResultService.getSnapshot(other)).toMatchObject({ status: 'ready', output: 'before' })
+  releaseOther()
+})
+
 // These races used to lose content or apply it twice at attach/replay boundaries.
 describe('shared projection delivery', () => {
+  it.each([
+    [20, 20],
+    [20_000, 20],
+    [20, 20_000]
+  ])(
+    'delivers text only to the affected part with %i older messages and %i settled siblings',
+    async (count, siblings) => {
+      const ipc = projectionIpc()
+      const store = new MessageProjectionService()
+      const structure = vi.fn()
+      const text = vi.fn()
+      const off = store.subscribe(target, structure, text)
+      const first = ipc.attachments[0]
+      const earlier = { type: 'text' as const, text: 'Earlier' }
+      const active = { type: 'text' as const, text: 'A', state: 'streaming' as const }
+      let reads = 0
+      let siblingReads = 0
+      const settled = Array.from({ length: siblings }, () => earlier)
+      const parts = new Proxy([...settled, active], {
+        get(target, key, receiver) {
+          if (typeof key === 'string' && /^\d+$/.test(key) && Number(key) < siblings) siblingReads++
+          return Reflect.get(target, key, receiver)
+        }
+      })
+      const history = Array.from({ length: count }, (_, index) => ({
+        ...base.messages[0],
+        id: `history-${index}`,
+        partIds: [`history-part-${index}`],
+        get parts() {
+          reads++
+          return [earlier]
+        }
+      }))
+      first.resolve({
+        ...base,
+        messages: [
+          ...history,
+          {
+            ...base.messages[0],
+            partIds: [...settled.map((_, index) => `sibling-${index}`), 'active'],
+            parts
+          }
+        ]
+      })
+      await flush()
+      const partsReader = store.partsFor(target)
+      const leaf = vi.fn(() => partsReader.read('active'))
+      const offPart = partsReader.subscribe('active', leaf)
+      const baseline = store.getSnapshot(target)
+      reads = 0
+      siblingReads = 0
+      structure.mockClear()
+      ipc.emit(first.subscriptionId, {
+        kind: 'topic',
+        type: 'parts',
+        revision: 1,
+        patches: [{ type: 'part-append', partId: 'active', text: 'B' }]
+      })
+      expect(leaf.mock.results.map(({ value }) => value)).toMatchObject([{ text: 'AB' }])
+      expect(text.mock.calls).toEqual([
+        [{ type: 'text-append', messageId: 'm', partId: 'active', offset: 1, text: 'B', turnOrigin: undefined }]
+      ])
+      expect(structure).not.toHaveBeenCalled()
+      expect(store.getSnapshot(target)).toBe(baseline)
+      expect(reads).toBe(0)
+      expect(siblingReads).toBe(0)
+      expect(store.readParts([earlier, active])).toEqual([earlier, { ...active, text: 'AB' }])
+      offPart()
+      off()
+    }
+  )
+
+  it('appends a compaction mark and a new block to the root while an earlier block continues growing', async () => {
+    const ipc = projectionIpc()
+    const store = new MessageProjectionService()
+    const off = store.subscribe(target, () => {})
+    const attachment = ipc.attachments[0]
+    const initial = {
+      ...base.messages[0],
+      partIds: ['a'],
+      parts: [{ type: 'text', text: 'A', state: 'streaming' }]
+    } as const
+    attachment.resolve({ ...base, messages: [{ ...initial, partIds: ['a'], parts: [...initial.parts] }] })
+    await flush()
+    ipc.emit(attachment.subscriptionId, {
+      type: 'parts',
+      kind: 'topic',
+      revision: 1,
+      patches: [
+        {
+          type: 'part-add',
+          partId: 'c',
+          placement: { messageId: 'm', pos: 12 },
+          part: { type: 'data-compaction-anchor', data: { phase: 'agent-session', status: 'done' } }
+        },
+        { type: 'part-open', partId: 'b', messageId: 'm', pos: 13, kind: 'text' },
+        { type: 'part-append', partId: 'b', text: 'B' },
+        { type: 'part-append', partId: 'a', text: '1' }
+      ]
+    })
+    expect(store.readMessage(target, base.messages[0])).toMatchObject({
+      partIds: ['a', 'c', 'b'],
+      parts: [{ text: 'A1' }, { type: 'data-compaction-anchor' }, { text: 'B' }]
+    })
+    off()
+  })
+
   it('installs a baseline before uncovered live updates and ignores duplicates', async () => {
     const ipc = projectionIpc()
     const store = new MessageProjectionService()
@@ -38,6 +191,127 @@ describe('shared projection delivery', () => {
     const stable = store.getSnapshot(target)
     ipc.emit(first.subscriptionId, append(1, 'B'))
     expect(store.getSnapshot(target)).toBe(stable)
+    off()
+  })
+
+  it('inserts and completes a text block by part ID and notifies only its subscribers for a suffix', async () => {
+    const ipc = projectionIpc()
+    const store = new MessageProjectionService()
+    const structural = vi.fn()
+    const off = store.subscribe(target, structural)
+    const first = ipc.attachments[0]
+    first.resolve({ ...base, messages: [{ ...base.messages[0], partIds: ['previous'] }] })
+    await flush()
+    const publish = (revision: number, patch: LivePartPatch<TimelinePlacement>) =>
+      ipc.emit(first.subscriptionId, { kind: 'topic', type: 'parts', revision, patches: [patch] })
+    publish(1, { type: 'part-open', messageId: 'm', partId: 'new', pos: 2, kind: 'text' })
+    const shell = store.getSnapshot(target).view!.messages[0]
+    const open = store.readMessage(target, shell)
+    expect(open.partIds).toEqual(['previous', 'new'])
+    expect(open.parts[1]).toEqual({ type: 'text', text: '', state: 'streaming' })
+    const partsReader = store.partsFor(target)
+    const changed = vi.fn(() => partsReader.read('new'))
+    const offPart = partsReader.subscribe('new', changed)
+    structural.mockClear()
+    publish(2, { type: 'part-append', partId: 'new', text: 'B' })
+    expect(changed.mock.results[0]?.value).toMatchObject({ text: 'B' })
+    expect(structural).not.toHaveBeenCalled()
+    publish(3, { type: 'part-finish', partId: 'new' })
+    expect(store.readPart(target, 'new')).toEqual({ type: 'text', text: 'B', state: 'done' })
+    expect(store.getSnapshot(target).view?.messages[0]).toBe(shell)
+    expect(store.readParts(shell.parts)).toEqual([shell.parts[0], { type: 'text', text: 'B', state: 'done' }])
+    expect(structural).not.toHaveBeenCalled()
+    offPart()
+    off()
+  })
+
+  it('applies terminal truncation and appended output to the addressed tool without replacing its row', async () => {
+    const ipc = projectionIpc()
+    const store = new MessageProjectionService()
+    const off = store.subscribe(target, () => {})
+    const first = ipc.attachments[0]
+    const tool = {
+      type: 'dynamic-tool',
+      toolName: 'ACP: Shell',
+      toolCallId: 'shell',
+      state: 'input-available',
+      input: { localAcpTool: { terminals: { log: '🌸abc' }, terminalDetails: { log: { truncated: false } } } }
+    } as const
+    first.resolve({ ...base, messages: [{ ...base.messages[0], parts: [tool], partIds: ['part'] }] })
+    await flush()
+    const row = store.partsFor(target).row('m')!
+    const before = row.getSnapshot()
+    const send = (revision: number) =>
+      ipc.emit(first.subscriptionId, {
+        kind: 'topic',
+        type: 'parts',
+        revision,
+        patches: [
+          {
+            type: 'part-tool-terminal',
+            partId: 'part',
+            delta: { toolCallId: 'shell', terminalId: 'log', drop: 2, append: '新', truncated: true }
+          }
+        ]
+      })
+    send(1)
+    send(1)
+    expect(store.readPart(target, 'part')).toMatchObject({
+      input: { localAcpTool: { terminals: { log: 'abc新' }, terminalDetails: { log: { truncated: true } } } }
+    })
+    expect(tool.input.localAcpTool.terminals.log).toBe('🌸abc')
+    expect(row.getSnapshot()).toBe(before)
+    off()
+  })
+
+  it('delivers running tool output to its row and settles its status in the view', async () => {
+    const ipc = projectionIpc()
+    const store = new MessageProjectionService()
+    const structure = vi.fn()
+    const off = store.subscribe(target, structure)
+    const first = ipc.attachments[0]
+    const tool = {
+      type: 'dynamic-tool',
+      toolName: 'shell',
+      toolCallId: 'call',
+      state: 'input-available',
+      input: {}
+    } as const
+    first.resolve({ ...base, messages: [{ ...base.messages[0], parts: [tool], partIds: ['call-part'] }] })
+    await flush()
+    structure.mockClear()
+    const leaf = vi.fn(() => store.getPart(tool))
+    const offPart = store.partsFor(target).subscribe('call-part', leaf)
+    const layout = store.partsFor(target).row(base.messages[0].id)!
+    const initialLayout = layout.getSnapshot()
+    const running = { ...tool, state: 'output-available' as const, output: 'working', preliminary: true }
+    ipc.emit(first.subscriptionId, {
+      kind: 'topic',
+      type: 'parts',
+      revision: 1,
+      patches: [{ type: 'part-put', partId: 'call-part', part: running }]
+    })
+    expect(leaf.mock.results.map(({ value }) => value)).toEqual([running])
+    expect(structure).not.toHaveBeenCalled()
+    const runningLayout = layout.getSnapshot()
+    expect(runningLayout).not.toBe(initialLayout)
+    ipc.emit(first.subscriptionId, {
+      kind: 'topic',
+      type: 'parts',
+      revision: 2,
+      patches: [{ type: 'part-put', partId: 'call-part', part: { ...running, output: 'more progress' } }]
+    })
+    expect(layout.getSnapshot()).toBe(runningLayout)
+    const final = { ...running, output: 'done', preliminary: false }
+    ipc.emit(first.subscriptionId, {
+      kind: 'topic',
+      type: 'parts',
+      revision: 3,
+      patches: [{ type: 'part-put', partId: 'call-part', part: final }]
+    })
+    expect(store.readParts(store.getSnapshot(target).view!.messages[0].parts)).toEqual([final])
+    expect(structure).not.toHaveBeenCalled()
+    offPart()
     off()
   })
 

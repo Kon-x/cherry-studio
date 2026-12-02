@@ -177,31 +177,29 @@ test('inline HTML iframe preview settles and stays stable across scrolling', asy
   expect(beforeScroll.totalMutations).toBe(0)
   const initialParagraphOffset = sampled.samples[0].paragraphTop - sampled.sampledSurfaceTop
   const surface = page.getByTestId('html-artifact-surface').filter({ visible: true })
-  const inMessageViewport = () =>
-    messageList.evaluate((element) => {
-      const preview = element.querySelector('[data-testid="html-artifact-surface"]')
-      if (!preview) return false
-      const rect = preview.getBoundingClientRect()
-      const viewport = element.getBoundingClientRect()
-      return rect.top >= viewport.top && rect.bottom <= viewport.bottom
-    })
-  await messageList.hover()
-  for (let step = 0; step < 25; step += 1) {
-    await page.mouse.wheel(0, 400)
-    await page.waitForTimeout(120)
-    const offscreen = await messageList.evaluate((element) => {
-      const preview = element.querySelector('[data-testid="html-artifact-surface"]')
-      return !preview || preview.getBoundingClientRect().bottom < element.getBoundingClientRect().top
-    })
-    if (offscreen) break
-  }
+  await messageList.press('End')
   await expect(artifact).not.toBeInViewport()
-  for (let step = 0; step < 40; step += 1) {
-    await page.mouse.wheel(0, -100)
-    await page.waitForTimeout(120)
-    if (await inMessageViewport()) break
-  }
-  await expect.poll(inMessageViewport).toBe(true)
+  await expect
+    .poll(
+      async () => {
+        const key = await messageList.evaluate((list) => {
+          const preview = list.querySelector('[data-testid="html-artifact-surface"]')
+          if (!preview) return 'PageUp'
+          const viewport = list.getBoundingClientRect()
+          const bounds = preview.getBoundingClientRect()
+          if (bounds.bottom <= viewport.top) return 'PageUp'
+          if (bounds.top >= viewport.bottom) return 'PageDown'
+          if (bounds.top < viewport.top) return 'ArrowUp'
+          if (bounds.bottom > viewport.bottom) return 'ArrowDown'
+          return null
+        })
+        if (key) await messageList.press(key)
+        return key
+      },
+      { intervals: [200], timeout: 15_000 }
+    )
+    .toBeNull()
+  await expect(surface).toBeInViewport({ ratio: 1 })
   const returnedGeometry = () =>
     surface.evaluate((element) => {
       const marker = Array.from(document.querySelectorAll('p')).find((p) => p.textContent === 'after-block-marker')!

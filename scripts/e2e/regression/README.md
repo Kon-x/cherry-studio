@@ -12,11 +12,15 @@ The separate [on-demand QA controller](../ondemand/README.md) reuses the ref, in
 | `cases.ts` | Case IDs, titles, task tags, phases, required capabilities, and selection |
 | `cli.ts`, `phases.ts` | CLI entry points and one Playwright invocation per selected phase |
 | `installation.ts`, `artifacts.ts` | Release installation, asset selection, and hashing |
+| `installationEvidence.ts` | Artifact identity record written by both run modes, plus its archive assertion |
+| `macRuntime.ts` | Isolated Developer ID signing for macOS development notification tests |
+| `windowsNotificationShortcut.ts` | Register the SDK shortcut with the Windows shell and remove the unchanged owned copy |
 | `lifecycle.ts` | Start, reuse, restart, and stop the owned application |
 | `mockProvider.ts`, `mockWorker.ts` | Start, verify and stop the run-owned aiMock service |
 | `process.ts` | OS process identity, ancestry, ports, and termination |
 | `debugBridge.ts`, `cdpClient.ts` | Explicit main-process debug operations and HTTP callback delivery |
 | `systemAutomation.ts` | Native dialogs and notifications, external text selection, and keyboard input |
+| `macPermissionObserver.jxa` | Scoped OS permission prerequisites on disposable hosted macOS runners |
 | `RegressionReporter.ts` | Playwright result adapter and run-state updates |
 | `RedactionReporter.ts` | Redact configured credentials before other Playwright reporters serialize steps and errors |
 | `state.ts`, `report.ts` | Run state, platform/aggregate verdicts, and human-readable reports |
@@ -25,11 +29,52 @@ The separate [on-demand QA controller](../ondemand/README.md) reuses the ref, in
 Dependencies flow from CLI and E2E fixtures into these modules. The controller does not import E2E scenarios or production services.
 The debug bridge may inspect the owned main process; it must never manufacture a successful product result.
 Native save helpers are asynchronous so fixture HTTP servers keep serving while the application prepares an export.
+The macOS save driver scopes accessibility controls to the owned PID, waits for folder navigation and filename
+readback, then presses Save. Panel inspection skips file lists and web content. Native Swift scratch files
+stay under the private run directory. Keyboard input requires that same application to own the foreground.
 macOS notification lookups treat disappearing accessibility objects as absent; other automation errors still fail the case.
 Scenario cleanup cancels only owned Windows file dialogs, preventing a failed export from intercepting the next case's save.
-The explicit profile/restart operation prepares Windows connections by closing non-main windows before CDP attaches; simply locating a window does not perform this preparation. Both branch and installer launches enable the main-process inspector for this explicit compatibility step.
+External-resource cleanup rechecks target ownership before closing windows or terminating processes. A recorded
+window that gains unrelated content is preserved, and its ledger entry remains available for a later cleanup retry.
+Process ownership requires a newly observed matching window; a new windowless process alone is not evidence.
+Once verified, that process identity remains eligible for cleanup after its windows close.
+macOS inspection retries disappearing accessibility objects and transient ambiguous window identities at most twice; persistent ambiguity, permission and ownership failures still surface.
+Process-group shutdown retains each verified member's PID, command and start time for bounded escalation after
+the runner exits. A reused PID or an unknown orphan cannot inherit that proof.
+After a normal development-app exit, cleanup allows its process group to finish naturally before
+rechecking ownership. A surviving unknown process still blocks termination.
+Before each new CDP connection, including scenario reconnections, the controller prepares Windows targets by closing non-main windows. Both branch and installer launches enable the main-process inspector for this compatibility step.
+Pre-main restart dialogs can use that verified inspector owner before CDP is ready; command and
+runner ancestry checks still apply. Electron termination continues to require CDP ownership.
+After verified Windows processes exit, the controller waits up to 60 seconds for the CDP listener to disappear. If it remains, the error reports the listener PID.
+Windows native dialogs can expose their controls as UIA panes. The adapters match
+native classes and control IDs inside owned windows, and verify address-bar focus
+with Win32 `GetGUIThreadInfo` before sending the directory-navigation key.
+Native dialog fixtures request normal Electron shutdown through their owned stdin
+pipe before falling back to verified process-tree termination.
+macOS multi-file selection uses the same version-aware panel driver as single-file
+selection. It accepts only the complete contents of one isolated fixture directory,
+so Select All cannot import an unrequested file. Native fixtures verify the returned paths.
+Both supported macOS panel layouts use bounded stage checks and one Enter to commit
+the path; the adapter waits for the sheet to close before accepting the panel.
+Once Open is enabled, the adapter verifies foreground ownership and sends Return once
+to activate the default button, then requires the panel window count to decrease.
+
+Windows development notification checks keep `APPDATA` isolated. The controller prepares
+the required shell directories and copies the SDK-generated shortcut into the real Start Menu
+with an exclusive run-specific name. A persisted checksum protects unrelated or modified files;
+the case and controller cleanup both remove the unchanged copy.
 
 ## Execution contract
+
+Everything MCP uses `@modelcontextprotocol/server-everything@1.0.0`. The workflow
+prepares it in the same run-owned npm cache used by the application. For a local
+`all`, `mcp-skills` or `everything-mcp` run, prepare that cache before launch:
+
+```sh
+npm_config_cache=/absolute/run-directory/private/npm-cache \
+  npm exec --yes --package=@modelcontextprotocol/server-everything@1.0.0 -- node --version
+```
 
 Manual runs accept any branch in the current repository or a `v*` release tag as
 the `ref` input. The resolver pins it to an exact commit before either platform
@@ -38,15 +83,19 @@ Ambiguous branch/tag names require `refs/heads/...` or `refs/tags/...`.
 
 The fork runs its release validation through **Build Windows x64**. Use this controller's CLI for isolated regression tasks; the upstream regression workflow is not installed.
 
-Branch runs prepare `rebuild:electron` and `build:utility-process` once after installing
-application dependencies. The controller then launches the development server directly,
-including on profile switches and persistence-test restarts. Local controller runs must
-perform the same preparation in the target checkout before `launch`; release installers
+Branch runs prepare `download:binaries`, `rebuild:electron`, and `build:utility-process` once after installing
+application dependencies, then build the application once with
+`pnpm exec dotenv -v CHERRY_EDITION=global -- electron-vite build`. The controller uses
+`electron-vite preview --skipBuild` for every launch and restart, so dependency optimization
+cannot reload a renderer during a case. Local controller runs must perform the same
+preparation in the target checkout before `launch`; release installers
 do not need it. Restarting preserves the owned application's profile. On Windows,
-restart of a live instance requests `app.quit()` through its verified main-process inspector and waits
+`RegressionApp.stop()` and restart of a live instance request `app.quit()` through its verified main-process inspector and wait
 for normal shutdown so persistence tests do not simulate a forced crash. A shutdown
-timeout fails the restart; it does not force termination and launch a replacement.
+timeout fails the stop or restart; it does not force termination and launch a replacement.
 An already-exited launch is cleaned up with the same ownership checks before its replacement starts.
+On macOS, unidentified shutdown helpers receive up to 30 seconds to exit naturally;
+the controller never signals an unverified process to make cleanup pass.
 Branch launches invoke the checkout's dotenv and electron-vite entry points through Node,
 so package-manager subprocesses cannot escape the owned process group. Each profile sets
 `CS_DEV_PROFILE_ROOT` inside the run directory to isolate boot configuration, migration
@@ -73,19 +122,18 @@ Capability probes are preflight checks, not evidence that a product interaction 
 
 ## Combined report
 
-Initialize with `--provider-mode real` (default) or `--provider-mode mock`. Mock runs
+Mock runs
 call `mock-start --run-dir ...` before preflight and launch. The controller uses the
 exact aiMock version in `package.json` and `pnpm-lock.yaml`, binds a free loopback
 port, and records PID, token, port and version in `mock.json`. It verifies the worker
 command, listener and authenticated identity before reuse. `mock-stop` and `cleanup`
 stop only the recorded worker, including when application cleanup fails. Always invoke cleanup when the controller run finishes.
 
-JSON, Markdown and JUnit reports retain the configured provider mode and mock version.
+JSON, Markdown and JUnit reports retain the mock provider provenance and version.
 Mock verdicts use `mock_*`, including tag runs; they are not release acceptance.
-Aggregation blocks missing provider provenance, mixed real/mock platforms, or evidence
-that differs from the requested mode. Older reports without provider provenance must
-be rerun. Cases using their own fixtures record `data-source` annotations, retained in
-JSON and platform Markdown, even when the configured backend is real.
+Aggregation blocks missing mock provider provenance or service versions. Older reports
+without this provenance must be rerun. Cases using their own fixtures record `data-source` annotations, retained in
+JSON and platform Markdown.
 
 The `aggregate` command combines platform results and writes JSON and Markdown reports.
 The JSON aggregate verdict remains authoritative, including missing or interrupted phases.

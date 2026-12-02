@@ -1,5 +1,5 @@
-import { Loader2, TriangleAlert } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { ChevronDown, Loader2, TriangleAlert } from 'lucide-react'
+import { type ComponentType, useCallback, useState } from 'react'
 import { useHotkeys } from 'react-hotkeys-hook'
 import { useTranslation } from 'react-i18next'
 
@@ -23,10 +23,15 @@ export { findNextPendingPermissionRequest } from './permissionRequestComposerReq
 const logger = loggerService.withContext('PermissionRequestComposer')
 
 function isHandledElsewhere(event: KeyboardEvent) {
-  return event.defaultPrevented || event.isComposing
+  return (
+    event.defaultPrevented ||
+    event.isComposing ||
+    (event.key === 'Enter' && event.target instanceof Element && !!event.target.closest('button, [role="button"]'))
+  )
 }
 
-type PermissionRequestComposerProps = {
+export type PermissionRequestComposerProps = {
+  keyboardShortcuts?: boolean
   request: PermissionRequestComposerRequest
   onRespond: (input: MessageToolApprovalInput) => void | Promise<void>
   className?: string
@@ -35,6 +40,7 @@ type PermissionRequestComposerProps = {
 type PermissionRequestComposerOverrideOptions = {
   request: PermissionRequestComposerRequest
   onRespond: (input: MessageToolApprovalInput) => void | Promise<void>
+  component?: ComponentType<PermissionRequestComposerProps>
 }
 
 function normalizeArgs(args: ToolResponseLike['arguments']): Record<string, unknown> | unknown[] | null {
@@ -45,14 +51,13 @@ function normalizeArgs(args: ToolResponseLike['arguments']): Record<string, unkn
 
 export function createPermissionRequestComposerOverride({
   request,
-  onRespond
+  onRespond,
+  component: Component = PermissionRequestComposer
 }: PermissionRequestComposerOverrideOptions): ComposerOverride {
   return {
     id: `tool-permission:${request.approvalId}`,
     priority: 90,
-    render: ({ className }) => (
-      <PermissionRequestComposer request={request} onRespond={onRespond} className={className} />
-    )
+    render: ({ className }) => <Component request={request} onRespond={onRespond} className={className} />
   }
 }
 
@@ -128,10 +133,16 @@ function PermissionRiskSummary({ toolName, args }: { toolName: string; args: unk
   )
 }
 
-export default function PermissionRequestComposer({ request, onRespond, className }: PermissionRequestComposerProps) {
+export default function PermissionRequestComposer({
+  request,
+  onRespond,
+  className,
+  keyboardShortcuts = true
+}: PermissionRequestComposerProps) {
   const { t } = useTranslation()
   const [submittingApprovalId, setSubmittingApprovalId] = useState<string | null>(null)
-  const [rejectionDraft, setRejectionDraft] = useState({ approvalId: request.approvalId, value: '' })
+  const [rejectionDraft, setRejectionDraft] = useState({ approvalId: request.approvalId, value: '', expanded: false })
+  const reasonExpanded = rejectionDraft.approvalId === request.approvalId && rejectionDraft.expanded
   const isSubmitting = submittingApprovalId === request.approvalId
   const rejectionReason = rejectionDraft.approvalId === request.approvalId ? rejectionDraft.value : ''
   // A typed reason means the user is denying — Enter must not approve behind their back.
@@ -185,19 +196,24 @@ export default function PermissionRequestComposer({ request, onRespond, classNam
   useHotkeys(
     'enter',
     () => void (hasRejectionReason ? deny() : approve()),
-    { preventDefault: true, ignoreEventWhen: isHandledElsewhere },
+    { enabled: keyboardShortcuts, preventDefault: true, ignoreEventWhen: isHandledElsewhere },
     [approve, deny, hasRejectionReason]
   )
-  useHotkeys('esc', () => void deny(), { preventDefault: true, ignoreEventWhen: isHandledElsewhere }, [deny])
+  useHotkeys(
+    'esc',
+    () => void deny(),
+    { enabled: keyboardShortcuts, preventDefault: true, ignoreEventWhen: isHandledElsewhere },
+    [deny]
+  )
 
   return (
     <div
       data-composer-viewport-inset-target=""
       // pointer-events-auto: the composer dock stack is click-through; override
       // composers re-enable interaction on their own root.
-      className={cn('pointer-events-auto relative z-2 flex flex-col px-4.5 pt-0 pb-4.5', className)}>
+      className={cn('pointer-events-auto relative z-2 flex min-w-0 flex-col px-4.5 pt-0 pb-4.5', className)}>
       <div
-        className="rounded-[17px] border-[0.5px] border-border p-2.5 shadow-[0_1px_5px_rgba(15,23,42,0.05)] backdrop-blur dark:shadow-[0_1px_5px_rgba(0,0,0,0.14)]"
+        className="min-w-0 overflow-hidden rounded-[17px] border-[0.5px] border-border p-2.5 shadow-[0_1px_5px_rgba(15,23,42,0.05)] backdrop-blur dark:shadow-[0_1px_5px_rgba(0,0,0,0.14)]"
         style={{ backgroundColor: 'color-mix(in srgb, var(--background) 88%, transparent)' }}>
         <div className="flex min-w-0 items-center gap-2 px-1">
           <h2 className="flex shrink-0 items-center gap-2 font-semibold text-foreground text-sm leading-5">
@@ -225,24 +241,37 @@ export default function PermissionRequestComposer({ request, onRespond, classNam
           <PermissionPreview toolResponse={request.toolResponse} />
         </div>
 
-        <label className="mt-2.5 block px-1 text-muted-foreground text-xs">
-          <span>{t('message.toolPermission.reasonLabel')}</span>
-          <Textarea.Input
-            value={rejectionReason}
+        <div className="mt-2 px-1">
+          <Button
+            type="button"
+            variant="ghost"
             disabled={isSubmitting}
-            maxLength={500}
-            rows={2}
-            aria-label={t('message.toolPermission.reasonLabel')}
-            placeholder={t('message.toolPermission.reasonPlaceholder')}
-            className="mt-1 min-h-14 resize-none px-3 py-2 text-sm"
-            onValueChange={(value) => setRejectionDraft({ approvalId: request.approvalId, value })}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-              event.preventDefault()
-              void (hasRejectionReason ? deny() : approve())
-            }}
-          />
-        </label>
+            aria-expanded={reasonExpanded}
+            className="h-auto gap-1 px-0 py-1 text-muted-foreground text-xs"
+            onClick={() =>
+              setRejectionDraft({ approvalId: request.approvalId, value: rejectionReason, expanded: !reasonExpanded })
+            }>
+            <ChevronDown aria-hidden="true" className={cn('size-3', reasonExpanded && 'rotate-180')} />
+            {t('message.toolPermission.reasonLabel')}
+          </Button>
+          {reasonExpanded && (
+            <Textarea.Input
+              value={rejectionReason}
+              disabled={isSubmitting}
+              maxLength={500}
+              rows={2}
+              aria-label={t('message.toolPermission.reasonLabel')}
+              placeholder={t('message.toolPermission.reasonPlaceholder')}
+              className="mt-1 min-h-14 resize-none px-3 py-2 text-sm"
+              onValueChange={(value) => setRejectionDraft({ approvalId: request.approvalId, value, expanded: true })}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+                event.preventDefault()
+                void (hasRejectionReason ? deny() : approve())
+              }}
+            />
+          )}
+        </div>
 
         <div className="mt-2.5 flex justify-end gap-2 px-1 pb-0.5">
           <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => void deny()}>

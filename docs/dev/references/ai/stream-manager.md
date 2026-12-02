@@ -48,10 +48,9 @@ Renderer commands → ai.stream.open/abort → AiStreamManager
 Renderer views    → ai.projection.attach/detach
                            ↑ snapshots / message patches
 AiService → one AiStreamSource per execution
-  chunks   → pipeStreamLoop → readUIMessageStream → CherryUIMessage
-  messages → pipeMessageStream → CherryUIMessage
-  current view → TopicMessageProjection + onMessage listeners
-  chunks / host controls → onChunk listeners
+  chunks → pipeStreamLoop → readUIMessageStream → CherryUIMessage
+  snapshot → TopicMessageProjection + content.snapshot listeners
+  chunks → onChunk listeners
 Terminal: PersistenceListener → projection and other notifications → cleanup
 ```
 
@@ -158,8 +157,6 @@ src/main/ai/streamManager/
 │   ├── WebContentsListener.ts         chunks → renderer windows
 │   ├── PersistenceListener.ts         observer protocol + delegates to PersistenceBackend
 │   ├── TraceFlushListener.ts          terminal trace-cache flush to local history
-│   ├── ChannelAdapterListener.ts      text → Discord / Slack / Feishu
-│   └── SseListener.ts                 UIMessageChunk → SSE response (API server)
 │
 └── persistence/
     ├── PersistenceBackend.ts          strategy interface + runtime-only stats input
@@ -178,26 +175,23 @@ each event by calling these methods uniformly:
 interface StreamListener {
   readonly id: string
   onChunk(chunk: UIMessageChunk, sourceModelId?: UniqueModelId, anchorMessageId?: string): void
-  onMessage?(message: CherryUIMessage, sourceModelId?: string, sourceKind?: 'chunks' | 'messages'): void
+  readonly content?: {
+    readonly snapshot: (message: CherryUIMessage, source: 'chunks') => void
+  }
   onDone(result: StreamDoneResult): void | Promise<void>      // { finalMessage?, status: 'success', ... }
   onPaused(result: StreamPausedResult): void | Promise<void>  // { finalMessage?, status: 'paused',  ... }
-  onError(result: StreamErrorResult): void | Promise<void>    // { finalMessage?, error, status: 'error', ... }
+  onError(result: StreamErrorResult, originalError?: unknown): void | Promise<void>
   isAlive(): boolean
 }
 ```
 
-All three terminal shapes share the same `finalMessage?` field — the
-current `CherryUIMessage` from the execution's selected source. Chunk sources use
-`readUIMessageStream`; message sources supply their authoritative parts directly.
-No second body is merged at publication or persistence. Content consumers use `onMessage` and the terminal
-view; `onChunk` is a content feed only for chunk sources. A late listener receives
-the current view after control/chunk replay.
-Whether the stream ended naturally, was aborted, or errored, it's the
-same variable, only the stop point differs. Earlier designs called the
-error-path partial a `partialMessage`; this turned out to be just a
-`finalMessage` that ended early. Unifying the shape means
-`PersistenceBackend` needs one `persistAssistant` method, not separate
-write paths per status.
+For prompt streams, `onError` may also receive the original in-process exception.
+Persistent chat listeners receive only the serialized error.
+
+All three terminal shapes share the same `finalMessage?` field: the latest
+`CherryUIMessage` accepted from `readUIMessageStream`. Content subscribers receive
+accumulated snapshots. Natural completion, cancellation and errors differ in the
+stop point and status, while persistence uses one `persistAssistant` method.
 
 Renderer-facing listeners also receive `anchorMessageId`, the assistant
 row the execution writes to. This is part of the stream branch identity:
@@ -212,8 +206,6 @@ continuations.
 | **WebContentsListener** | chunks → renderer window | `wc:${wc.id}:${topicId}` | `!wc.isDestroyed()` |
 | **PersistenceListener** | terminal write via strategy | `persistence:${backendKind}:${topicId}:${modelId ?? 'default'}` | always `true` |
 | **TraceFlushListener** | terminal trace-cache flush | `persistence:trace:${topicId}` | always `true` |
-| **ChannelAdapterListener** | text → IM platform | `channel:${channelId}:${chatId}` | `adapter.connected` |
-| **SseListener** | API-server SSE passthrough | `sse:${uuid}` | `!res.writableEnded` |
 
 ### Unified liveness policy
 
@@ -246,7 +238,7 @@ admission waiting on that dispatch would deadlock with it.
 
 ### PersistenceListener — strategy pattern
 
-One listener + four backends:
+One listener + two backends:
 
 ```typescript
 interface PersistenceBackend {
@@ -277,7 +269,7 @@ throws. This prevents the manager from broadcasting the original terminal as
 success after persistence failed.
 
 This ordering intentionally trades terminal-notification latency for
-consistency: renderer, channel, and SSE terminal notifications wait for the
+consistency: renderer terminal notifications wait for the
 terminal persistence write. A slow database therefore delays the visible
 terminal event, but consumers never observe success before the durable row is
 committed. Per-chunk delivery is unaffected.
@@ -287,7 +279,7 @@ committed. Per-chunk delivery is unaffected.
 ```typescript
 interface ActiveStream {
   topicId: string
-  executions: Map<UniqueModelId, StreamExecution>   // 1 entry single-model, N multi-model
+  executions: Map<ExecutionId, StreamExecution>   // 1 entry single-model, N multi-model
   listeners: Map<string, StreamListener>            // shared across executions
   // 'pending' on creation; flips to 'streaming' on first chunk; derived
   // from executions on terminal (done / aborted / error /
@@ -300,7 +292,7 @@ interface ActiveStream {
 }
 
 interface StreamExecution {
-  modelId: UniqueModelId
+  modelId: ExecutionId
   anchorMessageId?: string  // placeholder id for submit/regen, anchor id for continue
   abortController: AbortController
   status: 'streaming' | 'done' | 'error' | 'aborted'
@@ -364,8 +356,6 @@ decide. Growth stays bounded because the approval blocks the round (almost no
 chunks stream during the wait) and `approvalIdleTimeoutMs` caps the window.
 Eviction resumes with the same chunk that resolves the approval.
 
-A host-recorded refusal remains `output-denied` in the message projection and final persistence input even if the runtime later reports the rejected tool as an error. Allowed tools retain their actual execution results; an allowed call can still fail.
-
 This keeps `attach` observational: subscribing a new window may never abort,
 pause, or otherwise change the topic runtime. Runtime termination stays
 behind the explicit control/lifecycle paths owned by `AiStreamManager`.
@@ -384,7 +374,7 @@ behind the explicit control/lifecycle paths owned by `AiStreamManager`.
 `AiStreamManager` creates and owns the timing collector for an execution.
 The context provider supplies `runtimeTimingSeed` when a continuation must
 resume persisted timing; the manager consumes that seed without loading chat
-or agent tables itself. The listener is chunk-shape-agnostic and carries only
+tables itself. The listener is chunk-shape-agnostic and carries only
 the collector snapshot to persistence:
 
 ```typescript
@@ -482,7 +472,7 @@ class AiStreamManager {
 interface SendInput {
   topicId: string
   models: ReadonlyArray<{
-    modelId: UniqueModelId
+    modelId: ExecutionId
     request: AiStreamRequest
     runtimeTimingSeed?: MessageRuntimeTiming
     seedFromEmpty?: boolean
@@ -510,10 +500,9 @@ interface SendResult {
 
 - **injected**: topic has a live stream (`pending` or `streaming`) and
   `models` is empty → `listeners` upsert by id; **no models are
-  launched**. Reached by a chat steer — the provider already persisted the
-  steer user row and `dispatch` enqueued it on `pendingSteers`. An
-  empty-`models` send with no live stream is likewise a no-op (the row is
-  already enqueued) — `send()` never throws on empty models.
+  launched**. For a chat steer, the provider has already persisted the user row
+  and `dispatch` has enqueued it on `pendingSteers`. An empty-`models` send with
+  no live stream is a no-op; `send()` does not throw on empty models.
 - **started**: topic is idle or grace-period (terminal) → any leftover
   grace-period stream is evicted, a new `ActiveStream` is created with
   `isMultiModel = models.length > 1`, one execution launched per model. A
@@ -533,22 +522,14 @@ persistable `finalMessage`.
 **Step 1 — get the raw chunk stream.**
 
 ```typescript
-const stream: ReadableStream<UIMessageChunk> = await aiService.streamText({
+const source = await aiService.streamText({
   ...request,
   requestOptions: { ...request.requestOptions, signal }
 })
 ```
 
-`streamText` returns `AiStreamSource`: either `{ kind: 'chunks', stream }` or
-`{ kind: 'messages', stream }`. The choice is fixed for an execution, not switched
-for individual events. `signal` comes from `StreamExecution.abortController`.
-
-For `messages`, `pipeMessageStream` replaces the current body, carries execution
-metadata and publishes `onMessage`. Native errors are queued as
-events so the preceding partial body drains before terminal persistence. It does
-not run `readUIMessageStream` or synthesize text/tool deltas. Idle timeout, approval
-tracking and terminal dispatch remain owned by the manager. The following chunk
-steps apply to `chunks`.
+`streamText` returns an `AiStreamSource` with `kind: 'chunks'` and an SDK chunk
+stream. `signal` comes from `StreamExecution.abortController`.
 
 **Step 2 — wrap with `withIdleTimeout`.** Resets per chunk; on idle
 timeout it aborts `exec.abortController`, which the upstream request is
@@ -708,8 +689,8 @@ duplicated; the rest are stream-manager-specific.
 |---|---|---|---|
 | Submit (standard) | `ai.stream.open` | `dispatchStreamRequest` → `prepareDispatch` (persist user msg, reserve placeholders, build listeners + models) → `manager.send` → N × `runExecutionLoop` | `PersistenceListener.persistAssistant` → terminal projection; raw listeners receive `onDone`; chat lifecycle `scheduleCleanup(30 s)` |
 | Steering — chat resubmit | `ai.stream.open` on a live chat topic | provider persists the steer user row + `enqueuePendingSteer` → `pendingSteers`; `steerYield` stops the running turn cleanly; `onExecutionDone` chains a `steer-continuation` | prior turn persisted as **`success`**; the continuation answers the steer — see [Steering](#steering) |
-| Tool-approval pause+resume | approval-request chunk → `awaiting-approval` | decision via `ai.tool.respond_approval`; Main applies the MCP decision and dispatches `continue-conversation` | card clears when the resumed stream broadcasts `pending` — see [Tool Approval](./tool-approval.md) |
-| Desktop reconnect | `ai.projection.attach` on mount | Register a window-scoped subscription and return the current message baseline; subsequent revisions arrive through `ai.projection.changed` | live messages resume; terminal overlays yield to refreshed history; attach never changes runtime state |
+| Tool-approval pause+resume | approval-request chunk → `awaiting-approval` | decision via `ai.tool.respond_approval`; Main applies the persisted decision and dispatches `continue-conversation` | card clears when the resumed stream broadcasts `pending` — see [Tool Approval](./tool-approval.md) |
+| Desktop reconnect | `ai.projection.attach` on mount | Register a window-scoped subscription and return the current message baseline; subsequent revisions arrive through `ai.projection.changed` | live messages resume; a committed reply yields to its history row; attach never changes runtime state |
 | Raw-stream reconnect | `ai.stream.attach` | `manager.attach`: `not-found` / streaming (register listener + compact replay) / done-paused (`finalMessage(s)`) / error | bounded raw replay or terminal result for consumers that still require chunks |
 | Abort — user stop | `ai.stream.abort` | `abortAndDrain` holds the topic dispatch lock; per exec: `abortController.abort` → loop `signal` aborts → broadcast reader `cancel` → read loop `done` | partial persists as **`paused`** and the request resolves before the next same-topic dispatch is admitted |
 | Abort — no observers | `backgroundMode === 'abort'`, no non-projection listeners and no projection observers | After pruning dead listeners, `onChunk` excludes the manager-owned projection listener from the raw-listener check and checks `projection.observed`; when both are empty it calls `abort(topicId, 'no-subscribers')` | partial persisted as **`paused`** |
@@ -765,7 +746,7 @@ chunks-only prompt stream with no message target. See
 
 The three `ai.stream.*` events serve raw-stream listeners. Desktop topic
 views consume projection updates instead. The trusted initiating window for
-session-scoped MCP interactions comes from the dispatch command, independently
+request-scoped MCP interactions comes from the dispatch command, independently
 of these observation subscriptions; a closed window or headless turn cannot
 provide an interaction host.
 
@@ -844,7 +825,7 @@ interface ChatContextProvider {
 
 interface PreparedDispatch {
   topicId: string
-  models: ReadonlyArray<{ modelId: UniqueModelId; request: AiStreamRequest; rootSpan?: Span }>
+  models: ReadonlyArray<{ modelId: ExecutionId; request: AiStreamRequest; rootSpan?: Span }>
   listeners: StreamListener[]   // subscriber + per-execution PersistenceListener(s)
   pendingSteerUserMessageId?: string   // persistent steer branch only; marks the dispatch enqueue-only
   reservedMessages?: CherryUIMessage[] // user/assistant skeletons created for this dispatch
@@ -888,18 +869,25 @@ wins).
 Persistent / Temporary all share the same
 `PersistenceListener` class — only the injected `PersistenceBackend`
 differs. The observer protocol (`modelId` filter, error part folding,
-skip-when-no-finalMessage, swallow errors) is implemented once.
+skip-when-no-finalMessage, propagate terminal persistence failure) is implemented once.
 
 ## AiService integration
 
 `AiService` is a lifecycle service:
 
 - **Streaming.** `streamText(request)` returns
-  `Promise<ReadableStream<UIMessageChunk>>`, consumed by
+  `Promise<AiStreamSource>`, consumed by
   `AiStreamManager.runExecutionLoop`.
-- **Non-streaming IPC gateway.** `generateText` / `checkModel` /
+- **One-shot IPC operations.** `generateText` / `checkModel` /
   `embedMany` / `generateImage` / `listModels`, registered as IPC
   handlers in `onInit`.
+
+For text models, `checkModel` uses streaming when `supportsStreaming` is true;
+otherwise it keeps non-streaming generation. Streaming probes consume the full
+response in main and return only `{ latency }`, without creating a chat stream
+or persisting messages. Success requires non-empty text and a normal `stop` or
+`length` finish. The default 15-second total deadline and other modality probes
+are unchanged; latency measures the entire probe, not time to first token.
 
 `AiStreamManager` calls `await application.get('AiService').streamText(...)`.
 Pre-stream errors (provider / model resolution, agent param build)

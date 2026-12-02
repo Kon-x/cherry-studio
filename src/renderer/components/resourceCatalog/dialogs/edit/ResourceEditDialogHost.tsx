@@ -54,7 +54,6 @@ export function ResourceEditDialogHost({ target, onOpenChange }: ResourceEditDia
     },
     [clearCloseTimer, onOpenChange]
   )
-
   if (target?.kind === 'assistant') {
     return <AssistantEditDialogHost target={target} open={open} onOpenChange={handleOpenChange} />
   }

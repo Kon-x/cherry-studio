@@ -4,6 +4,10 @@ sources:
   - src/renderer/hooks/useStreamCommands.ts
   - src/renderer/services/aiTransport/StreamDispatchService.ts
   - src/renderer/services/aiTransport/MessageProjectionService.ts
+  - src/renderer/services/aiTransport/ToolResultService.ts
+  - src/renderer/hooks/useToolResult.ts
+  - src/main/ai/messages/toolResultRead.ts
+  - src/shared/ai/transport/stream.ts
   - src/shared/ipc/schemas/ai.ts
   - src/main/ipc/handlers/ai.ts
 ---
@@ -21,6 +25,7 @@ Desktop consumers send commands through `useStreamCommands` or the existing conv
 | Attach a topic view | `ai.projection.attach` | Topic manager |
 | Release one observation lease | `ai.projection.detach` | Window-scoped projection subscriptions |
 | Deliver a message update | `ai.projection.changed` | Directed IpcApi event to the subscribed window |
+| Read deferred tool details | `ai.tool.get_result` | Latest accepted live result or persisted message output |
 | Resolve approval | `ai.tool.respond_approval` | Existing tool approval owner |
 
 The attach/detach requests carry a topic target (`topicId`) and an ephemeral subscription ID. Snapshots and patches use `CherryUIMessage`; owner state carries per-execution terminal facts. See [Execution Overlay](./execution-overlay.md) for revision recovery and baseline scope.
@@ -31,15 +36,37 @@ Detach only removes a delivery lease. It never aborts a model. Stop is an explic
 
 `submit-message` carries `userMessageParts` and the selected parent/model/request controls. `regenerate-message` carries the existing parent anchor instead of creating another user message. Approval-driven continuation is a Main command triggered by `ai.tool.respond_approval`, not inferred from renderer message content.
 
-`streamDispatchService` returns and broadcasts the admission result, including reserved messages, active executions and branch-preservation facts. Existing optimistic-message consumers keep this result path. Blocked admission uses the existing localized toast; request failures reach the command caller. The service does not serialize submissions: Main arbitrates concurrent input, chat steering.
+`streamDispatchService` returns and broadcasts the admission result, including reserved messages, active executions and branch-preservation facts. Existing optimistic-message consumers keep this result path. Blocked admission uses the existing localized toast; request failures reach the command caller. The service does not serialize submissions: Main arbitrates concurrent input and chat steering.
 
-`useStreamCommands` retains local input messages for temporary views, fences late command failures after a topic switch, and reads runtime errors from the same shared projection used by the message list. It does not create another stream subscription or parse model chunks.
+Quick Assistant keeps submitted inputs in its temporary conversation. Home Chat reads inputs from their history queries. `useStreamCommands` sends commands, fences late failures after a topic switch, and reports runtime errors from the shared projection.
+
+## Tool result reads
+
+A deferred result is addressed by `{ topicId, messageId, toolCallId }`. The reference identifies the latest value; it carries no content revision and cannot retrieve an older result. `ai.tool.get_result` requires an explicit `purpose`:
+
+| Purpose | Ready response | Limit |
+|---|---|---|
+| `preview` | Structured `output` plus `truncated` | At most 32 KiB for the serialized UTF-8 response; fields and collections may be shortened |
+| `text-range` | Serialized JSON text or legacy envelope text plus optional `nextCursor` | At most 256 KiB of UTF-8 text per read; `cursor` is a byte offset, defaulting to zero |
+| `full` | Complete `output` | Explicit full-value consumers such as copy and export; no preview truncation |
+
+`status: 'ready'` carries the requested purpose. The current handler returns `unavailable` when neither the live owner nor persisted output can resolve the identity. The protocol also permits `pending`; consumers retry it on relevant invalidation or reattachment. Neither availability status changes the tool execution state, and `unavailable` is not an execution failure.
+
+Ordinary deferred cards fetch details when opened. Generic readers page serialized text and load bounded media previews; specialized cards use bounded previews. Legacy entity ranges retain the skeleton and inline values, followed by blob bodies labeled with their field paths. Copy and export request `full` explicitly, including meta-tool cards that display bounded previews. A replacement invalidates the current reader and restarts pagination from byte zero; cursors do not pin historical values.
+
+Each renderer shares a latest-value LRU bounded to 16 MiB of serialized UTF-8 responses. It deduplicates active reads and fences obsolete completions locally, without an immutable SWR cache or content-version keys. A full response larger than that budget reaches its explicit mounted consumer but is not retained in the shared cache. Closing the last conversation observer releases that topic's cached and in-flight ownership while preserving other observers. Projection replacement, reattachment and relevant persisted-message changes invalidate retained details; ordered delivery is described in [Execution Overlay](./execution-overlay.md).
 
 ## Status and other transports
 
 `useTopicStreamStatus(topicId)` still reads `topic.stream.statuses.<topicId>` from shared cache. Sidebar status, read receipts and approval anchors remain cross-window mirrors; message bodies travel through directed projection delivery.
 
 The low-level `ai.stream.attach/detach` and chunk events remain available for existing raw-stream consumers. One-shot prompt listeners keep their stream-specific contracts. Desktop topic views no longer use chunk replay or `IpcChatTransport`.
+
+## One-shot text generation
+
+`ai.text.generate` accepts `disableTools: true` for text-only background work.
+The flag suppresses tool registration for that request. An optional `requestId`
+pairs the request with `ai.text.abort`; callers must still ignore stale results.
 
 ## Related references
 
