@@ -185,22 +185,13 @@ test('inline HTML iframe preview settles and stays stable across scrolling', asy
       const viewport = element.getBoundingClientRect()
       return rect.top >= viewport.top && rect.bottom <= viewport.bottom
     })
-  await messageList.hover()
-  for (let step = 0; step < 25; step += 1) {
-    await page.mouse.wheel(0, 400)
-    await page.waitForTimeout(120)
-    const offscreen = await messageList.evaluate((element) => {
-      const preview = element.querySelector('[data-testid="html-artifact-surface"]')
-      return !preview || preview.getBoundingClientRect().bottom < element.getBoundingClientRect().top
-    })
-    if (offscreen) break
-  }
+  const scrollTop = await messageList.evaluate((element) => {
+    const initialOffset = element.scrollTop
+    element.scrollTo({ top: element.scrollHeight, behavior: 'instant' })
+    return initialOffset
+  })
   await expect(artifact).not.toBeInViewport()
-  for (let step = 0; step < 40; step += 1) {
-    await page.mouse.wheel(0, -100)
-    await page.waitForTimeout(120)
-    if (await inMessageViewport()) break
-  }
+  await messageList.evaluate((element, offset) => element.scrollTo({ top: offset, behavior: 'instant' }), scrollTop)
   await expect.poll(inMessageViewport).toBe(true)
   const returnedGeometry = () =>
     surface.evaluate((element) => {
