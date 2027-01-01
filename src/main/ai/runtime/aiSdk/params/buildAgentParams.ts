@@ -97,6 +97,13 @@ import { type NativeFileSupport, resolveNativeFileSupport } from './nativeFileSu
 import type { RequestScope, SdkConfig } from './scope'
 
 const logger = loggerService.withContext('buildAgentParams')
+const CITABLE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'web_search',
+  'web_fetch',
+  'read_file',
+  'filesystem-read',
+  'fs_read'
+])
 const NO_WEB_TOOL_ROUTES: WebToolRoutes = { webSearch: 'none', webFetch: 'none' }
 
 export interface BuildAgentParamsInput {
@@ -210,26 +217,28 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
           reasoningEffort: request.reasoningEffort ?? assistant?.settings.reasoning_effort,
           webSearchOverride: request.enableWebSearchOverride
         })
-  const { tools, deferredEntries, citableTools, mcpToolIds, mcpResourceServerIds, mcpServerIds } = toolSignals
-    ? await resolveTools(
-        request,
-        assistant,
-        model,
-        hasFileAttachments,
-        knowledgeBaseIds,
-        webToolRoutes,
-        toolSignals,
-        hasPersistedOutputs,
-        canOffloadToolOutputs
-      )
-    : {
-        tools: request.contextOwner === 'caller' && !request.disableTools ? request.callOverrides?.tools : undefined,
-        deferredEntries: [] as ToolEntry[],
-        citableTools: [],
-        mcpToolIds: new Set<string>(),
-        mcpResourceServerIds: new Set<string>(),
-        mcpServerIds: new Set<string>()
-      }
+  const { tools, deferredEntries, citableTools, hasCitableTools, mcpToolIds, mcpResourceServerIds, mcpServerIds } =
+    toolSignals
+      ? await resolveTools(
+          request,
+          assistant,
+          model,
+          hasFileAttachments,
+          knowledgeBaseIds,
+          webToolRoutes,
+          toolSignals,
+          hasPersistedOutputs,
+          canOffloadToolOutputs
+        )
+      : {
+          tools: request.contextOwner === 'caller' && !request.disableTools ? request.callOverrides?.tools : undefined,
+          deferredEntries: [] as ToolEntry[],
+          citableTools: [],
+          hasCitableTools: false,
+          mcpToolIds: new Set<string>(),
+          mcpResourceServerIds: new Set<string>(),
+          mcpServerIds: new Set<string>()
+        }
   const hasFunctionTools = tools !== undefined && Object.keys(tools).length > 0
   const finalWebToolRoutes = finalizeWebToolRoutes(webToolRoutes, model, provider, hasFunctionTools)
   const capabilities = assistant
@@ -366,6 +375,7 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
             tools,
             deferredEntries,
             citableTools,
+            hasCitableTools,
             webSearchEnabled: finalWebToolRoutes.webSearch !== 'none',
             mcpInstructions
           })
@@ -546,6 +556,7 @@ export async function resolveTools(
   tools: ToolSet | undefined
   deferredEntries: ToolEntry[]
   citableTools: string[]
+  hasCitableTools: boolean
   mcpToolIds: ReadonlySet<string>
   mcpResourceServerIds: ReadonlySet<string>
   mcpServerIds: ReadonlySet<string>
@@ -601,10 +612,14 @@ export async function resolveTools(
   for (const entry of activeEntries) requestRegistry.register(entry)
   const exposed = await applyDeferExposition(tools, requestRegistry, model.contextWindow)
   const citableTools = activeEntries.map((entry) => entry.name)
+  const hasCitableTools = activeEntries.some(
+    (entry) => CITABLE_BUILTIN_TOOL_NAMES.has(entry.name) && !clientToolNames.has(entry.name)
+  )
   return {
     tools: exposed.tools,
     deferredEntries: exposed.deferredEntries,
     citableTools,
+    hasCitableTools,
     mcpToolIds,
     mcpResourceServerIds,
     mcpServerIds: new Set([

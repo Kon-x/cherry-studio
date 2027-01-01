@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
+import { AccountsPortalError, type CherryAccount } from '@cherryinternal/accounts-portal/client'
 import { app, net, shell } from 'electron'
 import { retry } from 'es-toolkit'
 import type { infer as Infer, ZodType } from 'zod'
@@ -47,7 +48,6 @@ import {
 import type { WindowId } from '@shared/ipc/types'
 import { Sequencer } from '@shared/utils/async'
 
-import { AccountsPortalError, type CherryAccount } from './accountsPortalClient'
 import { cherryAccountCredentialStore } from './CherryAccountCredentialStore'
 import { CherryCloudLoopbackCallback } from './CherryCloudLoopbackCallback'
 import {
@@ -163,7 +163,7 @@ function cloudSignInError(error: unknown): unknown {
     error.code === 'network_error' ||
     error.code === 'config_unavailable' ||
     error.code === 'region_unavailable' ||
-    (error.status ?? 0) >= 500
+    error.status >= 500
   ) {
     return new CherryCloudLoginUnavailableError()
   }
@@ -1402,7 +1402,7 @@ export class CherryCloudService extends BaseService {
       signInRequiredModels: signInRequiredModels.map(toModelPreview),
       catalogModelIds: catalog.data.map((model) => createUniqueModelId(CHERRY_CLOUD_PROVIDER_ID, model.id)),
       gatewayAvailableModelIds: gatewayCatalog ? gatewayAvailableModelIds : null
-    } as never
+    }
   }
 
   /** Tells the user why they were signed out, or why a browser sign-in did not finish. */

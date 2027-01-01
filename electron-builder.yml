@@ -19,17 +19,12 @@ protocols:
       - cherrystudio
 files:
   - "**/*"
-  - "!**/node_modules/@anthropic-ai/claude-agent-sdk{,-*}/**"
-  - "!**/node_modules/@cherrystudio/{agent-behavior,agent-runtime,agent-runtime-*,computer-use,computer-use-*,remote-protocol,remote-transport,remote-protocol-v0}/**"
-  - "!**/node_modules/@earendil-works/**"
-  - "!**/node_modules/@cursor/sdk{,-*}/**"
-  - "!**/node_modules/@node-datachannel/**"
-  - "!**/node_modules/@deepseek-ai/**"
-  - "!**/node_modules/@anthropic-ai/claude-agent-sdk-*/**" # ClaudeCodeBinaryService downloads the native runtime on demand
+  - "!**/node_modules/@anthropic-ai/claude-agent-sdk{,-*}/**" # Retired SDK and on-demand Claude native binaries
   - "!**/node_modules/@anthropic-ai/claude-agent-sdk/browser-sdk.js"
   - "!**/node_modules/@cursor/sdk/dist/{bundled,esm}/**" # The packaged main process loads the CommonJS entry.
   - "!**/node_modules/@earendil-works/pi-coding-agent/dist/bundle/**" # Pi Durable imports the SDK from dist/index.js.
   - "!**/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/assets/clankolas.png" # Terminal-only announcement.
+  - "!out/pi-acp/**" # The packaged app launches the bridge from extraResources.
   - "!**/node_modules/@google/genai/dist/{web/**,index.cjs,index.mjs}" # Both require and import use dist/node.
   # These OpenTelemetry packages resolve to build/src in Node, including ESM imports.
   - "!**/node_modules/@opentelemetry/{api,api-logs,core,instrumentation,resources,sdk-trace,sdk-trace-base,semantic-conventions}/build/{esm,esnext}/**"
@@ -108,6 +103,7 @@ files:
   - "!node_modules/sherpa-onnx-{darwin,linux,win}-*/**" # binaries are downloaded on first use; only the JS wrapper ships
   - "!**/*.{h,iobj,ipdb,tlog,recipe,vcxproj,vcxproj.filters,Makefile,*.Makefile}" # filter .node build files
   - "resources/**/*"
+  - "!resources/terminal/shellIntegration/**"
   - "!resources/devtools/**" # dev-only extensions are loaded from source in development
 asarUnpack:
   - "**/node_modules/@node-datachannel/*/**"
@@ -132,6 +128,10 @@ asarUnpack:
   - "node_modules/node-screenshots-*/**" # native N-API binary must be unpacked for runtime loading
   - "node_modules/node-mac-permissions/**" # native N-API binary must be unpacked for runtime loading
 extraResources:
+  - from: "resources/terminal/shellIntegration"
+    to: "terminal/shellIntegration"
+  - from: "out/pi-acp"
+    to: "pi-acp"
   - from: "packages/ui/licenses"
     to: "licenses/ui"
   - from: "src/main/ai/voice/localAdapters/NOTICE.txt"
@@ -260,26 +260,26 @@ artifactBuildCompleted: scripts/packaging/artifact-build-completed.js
 releaseInfo:
   releaseNotes: |
     <!--LANG:en-->
-    # Cherry Studio 2.2.6-kx.1
+    # Cherry Studio 2.2.12-kx.1
 
-    Windows x64 release of the Kon-x fork, based on official Cherry Studio 2.2.6.
+    Windows x64 release of the Kon-x fork, based on official Cherry Studio 2.2.12.
 
     ## Changes
 
-    - [Desktop] Sync upstream 2.2.1 through 2.2.6 while preserving the fork's Chat, Paintings, Translate, Knowledge, Files, Notes, custom assistants, and MCP.
-    - [Chat] Preview Markdown while typing, quote selected text, copy formulas as LaTeX, sort conversations independently of grouping, and drag the centered conversation edges to resize it.
-    - [Models] Update the released provider catalog, including GPT-6.2, Gemini 4, Seedream 5.5, and Command Code.
-    - [Knowledge] Add multiple URLs together, index OpenDocument and RTF files, and use MinerU 4.1.
-    - [Preview] Render PlantUML locally and use PaddleOCR VL models for image OCR.
-    - [Performance] Improve startup, global search, and page switching, and remove desktop PostHog usage analytics.
+    - [Desktop] Sync upstream 2.2.7 through 2.2.12 while preserving the fork's Chat, Paintings, Translate, Knowledge, Files, Notes, custom assistants, and MCP.
+    - [Local Models] Run GGUF chat models locally with hardware-aware recommendations and resumable downloads, and manage local models from the redesigned library.
+    - [Models] Show providers as independent rows even when they share a preset, support reordering and additional instances, and refresh the released provider catalog and overrides.
+    - [Paintings] Add Google Nano Banana 3 with 8K output, adaptive aspect ratios, transparent backgrounds, upscaling, layered SVG output, and a zoomable mask editor.
+    - [Chat] Add message-header display controls, compact live process groups, smoother streamed replies, queued follow-up ordering fixes, and safer topic clearing with draft preservation.
+    - [Knowledge and Notes] Reuse stored vectors for unchanged items, add Force Reindex, improve notes import and folder handling, and refine knowledge list and search behavior.
+    - [MCP and Backup] Refresh MCP event subscriptions, reject disabled tools without approval cards, improve MCP package install compatibility, and fix backup and archive cleanup edge cases.
+    - [Settings and UI] Adopt the upstream settings layout and control refinements, improve Global Search and previews, and keep the fork's update feed and reduced desktop telemetry.
 
     ## Fixes
 
-    - [Selection Assistant] Restore web-grounded explanations after the stream command refactor dropped the search override; keep the configured quick assistant's MCP tools.
-    - [Chat] Improve OpenAI-compatible request recovery, DeepSeek tool-call continuity, and MCP tool schema compatibility.
-    - [Knowledge and Notes] Preserve Unicode text, legacy file encodings, note image paths, and rich-text table contents. Reindex previously affected knowledge files.
-    - [MCP and Backup] Fix OAuth and legacy transport recovery, protect memory data on failed saves, and correct backup cleanup, nested S3 paths, and archive cleanup races.
-    - [Fork] Preserve provider deletion and batch deletion, direct-provider PDF translation, provider login settings, HTML previews, and the fork update feed.
+    - [Chat] Fix empty turns from blank reasoning blocks, keep draft and queued message ordering, preserve tool-call continuity, and correct provider error reporting.
+    - [Provider and Models] Fix copied providers, base URL and model listing edge cases, reasoning/tool-call compatibility, and temperature limits.
+    - [Fork] Preserve provider deletion and batch deletion, direct-provider PDF translation, provider login settings, HTML previews, and retired-feature navigation filtering.
 
     ## Upgrade notes
 
@@ -288,26 +288,26 @@ releaseInfo:
     Setup builds update from this fork; portable builds require a manual update. Cherry Cloud sign-in remains unavailable. Windows executables are not Authenticode-signed.
 
     <!--LANG:zh-CN-->
-    # Cherry Studio 2.2.6-kx.1
+    # Cherry Studio 2.2.12-kx.1
 
-    基于 Cherry Studio 官方 2.2.6 的 Kon-x Windows x64 定制版。
+    基于 Cherry Studio 官方 2.2.12 的 Kon-x Windows x64 定制版。
 
     ## 变更
 
-    - [桌面] 同步上游 2.2.1 至 2.2.6，保留本 fork 的聊天、绘画、翻译、知识库、文件、笔记、自定义助手和 MCP。
-    - [聊天] 输入时预览 Markdown，引用选中文字，复制公式 LaTeX，独立设置会话分组与排序，并拖动居中会话边缘调整宽度。
-    - [模型] 更新正式版服务商目录，包括 GPT-6.2、Gemini 4、Seedream 5.5 和 Command Code。
-    - [知识库] 批量添加网址，索引 OpenDocument 与 RTF 文件，并支持 MinerU 4.1。
-    - [预览] 本地渲染 PlantUML，使用 PaddleOCR VL 模型识别图片。
-    - [性能] 改进启动、全局搜索及页面切换，移除桌面端 PostHog 使用统计。
+    - [桌面] 同步上游 2.2.7 至 2.2.12，保留本 fork 的聊天、绘画、翻译、知识库、文件、笔记、自定义助手和 MCP。
+    - [本地模型] 支持在本地运行 GGUF 聊天模型，提供硬件感知推荐和可续传下载，并在重新设计的本地模型管理页面中管理模型。
+    - [模型] 即使多个服务商共享同一预设也以独立行展示，支持排序和添加实例，并更新正式版服务商目录及定制覆盖。
+    - [绘画] 新增 Google Nano Banana 3，支持 8K 输出、自适应比例、透明背景、无损放大、分层 SVG 输出及可缩放蒙版编辑器。
+    - [聊天] 增加消息头部显示设置、紧凑的实时过程分组，改进流式输出流畅度、排队消息顺序和清空会话时的草稿保留。
+    - [知识库与笔记] 未变更内容复用已有向量，新增强制重建索引，并改进笔记导入、文件夹处理及知识库列表和搜索体验。
+    - [MCP 与备份] 刷新 MCP 事件订阅，禁用工具不再弹出审批卡片，改进 MCP 安装包兼容性，并修复备份和归档清理边界问题。
+    - [设置与界面] 采用上游设置布局与控件优化，改进全局搜索和预览，保留本 fork 的更新源及精简后的桌面端统计。
 
     ## 修复
 
-    - [划词助手] 修复聊天流重构遗漏搜索参数导致解释不再联网的问题，继续使用快捷助手配置的 MCP 工具。
-    - [聊天] 改进 OpenAI 兼容接口的请求恢复、DeepSeek 工具调用续聊及 MCP 工具格式兼容性。
-    - [知识库与笔记] 正确保留 Unicode 文字、旧文件编码、笔记图片路径和富文本表格内容。此前受影响的知识库文件需要重新索引。
-    - [MCP 与备份] 修复 OAuth 及旧传输协议恢复，保护保存失败时的记忆数据，并修复备份清理、嵌套 S3 路径及归档清理竞态。
-    - [定制] 保留服务商删除与批量删除、直连服务商的 PDF 翻译、登录窗口设置、HTML 预览及本 fork 更新源。
+    - [聊天] 修复空白思考块导致的空回复，保持草稿与排队消息顺序，保留工具调用上下文并修正服务商错误提示。
+    - [服务商与模型] 修复复制服务商、基础地址和模型列表边界问题，以及推理/工具调用兼容性和温度限制。
+    - [定制] 保留服务商删除与批量删除、直连服务商的 PDF 翻译、登录窗口设置、HTML 预览及已移除功能导航过滤。
 
     ## 升级说明
 

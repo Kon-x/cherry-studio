@@ -9,7 +9,7 @@ const RELEASE_NOTE_MARKERS = {
   end: '<!--LANG:END-->'
 }
 
-const STABLE_RELEASE_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const STABLE_RELEASE_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-kx\.[1-9]\d*)?$/
 
 function hasCompleteLanguageMarkers(releaseNotes) {
   const englishMarker = releaseNotes.indexOf(RELEASE_NOTE_MARKERS.english)
@@ -43,7 +43,7 @@ function parseReleaseHistory(source) {
 
     const { releaseNotes, version } = entry
     if (typeof version !== 'string' || !STABLE_RELEASE_VERSION_PATTERN.test(version)) {
-      throw new Error(`release-history.json entry ${index} must have a stable semantic version`)
+      throw new Error(`release-history.json entry ${index} must be a stable semantic or kx fork version`)
     }
     if (versions.has(version)) {
       throw new Error(`release-history.json contains duplicate version ${version}`)

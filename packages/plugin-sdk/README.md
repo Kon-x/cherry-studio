@@ -21,7 +21,7 @@ The host injects a [scoped API](src/api/index.ts) into synchronous `setup`. Star
 
 [createPluginApi](src/api/index.ts) binds a [typed transport](src/api/contract.ts) and a lifetime to each activation. [Agent](src/api/agent/index.ts) snapshots page context at submission, forwards progress and isolates observer errors. [Workspace](src/api/workspace/index.ts), [Files](src/api/files/index.ts), and [Window](src/api/window/index.ts) share the activation lifetime. After disposal, captured methods fail with `UNAVAILABLE`.
 
-Server and renderer calls reach the same Main handlers. The server calls locally. The renderer uses `plugin.host.*` IPC. Main verifies the sending window and checks the plugin ID and activation generation against its trusted registry. A host page has a separate explicit binding. The [client tests](tests/unit/api.test.ts) run without Electron, React or a database.
+Server and renderer calls reach the same Main handlers. The server calls locally. The renderer uses `plugin.host.*` IPC. Main verifies the sending window and checks the plugin ID and activation generation against its trusted registry. A host page has a separate explicit binding. The client tests run without Electron, React or a database.
 
 Clearing plugin data restarts an enabled plugin. Each open window receives the latest revision and activation generation. Use the new setup context after a restart. A command saved from a previous activation stays invalid, even if the plugin ID is unchanged.
 

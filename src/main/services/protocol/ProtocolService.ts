@@ -72,7 +72,7 @@ export class ProtocolService extends BaseService {
     const secondInstanceHandler = (_event: Electron.Event, argv: string[]) => {
       const url = argv.find((arg) => arg.startsWith(`${CHERRY_STUDIO_PROTOCOL}://`))
       if (url) this.handleProtocolUrl(url)
-      else application.get('MainWindowService').showMainWindowOnRelaunch()
+      else this.handleActivation()
     }
     app.on('second-instance', secondInstanceHandler)
     this.registerDisposable(() => app.removeListener('second-instance', secondInstanceHandler))

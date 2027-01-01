@@ -498,6 +498,30 @@ export const PROVIDER_SERVER_TOOL_MODEL_IDS: Readonly<
       }
     ]
   },
+  'claude-code': {
+    'url-context': [
+      {
+        ids: [
+          'claude-haiku-4-5',
+          'claude-haiku-5-5',
+          'claude-opus-4',
+          'claude-opus-4-1',
+          'claude-opus-4-5',
+          'claude-opus-4-6',
+          'claude-opus-4-6-v1',
+          'claude-opus-4-7',
+          'claude-opus-4-8',
+          'claude-opus-4-8-fast',
+          'claude-opus-5-6',
+          'claude-sonnet-4',
+          'claude-sonnet-4-5',
+          'claude-sonnet-4-6',
+          'claude-sonnet-5-5',
+          'claude-sonnet-5-6'
+        ]
+      }
+    ]
+  },
   dashscope: {
     'web-search': [
       {
@@ -1342,6 +1366,7 @@ export const PROVIDER_SERVER_TOOL_MODEL_IDS: Readonly<
           'glm-4-7',
           'glm-4-7-flash',
           'glm-4-7-flashx',
+          'glm-4-7-maas',
           'glm-4-air',
           'glm-4-airx',
           'glm-4-flash',
@@ -1357,6 +1382,7 @@ export const PROVIDER_SERVER_TOOL_MODEL_IDS: Readonly<
           'glm-5-3-flash',
           'glm-5-3-flashx',
           'glm-5-4',
+          'glm-5-maas',
           'glm-5-turbo'
         ]
       }

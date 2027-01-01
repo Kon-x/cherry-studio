@@ -1,8 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
 
+import {
+  type CherryAccount,
+  createCherryAccount,
+  type RegionRegistration
+} from '@cherryinternal/accounts-portal/client'
 import { app, net } from 'electron'
 
-import { type CherryAccount, createCherryAccount, type RegionRegistration } from './accountsPortalClient'
 import { CALLBACK_PATH, LOOPBACK_HOST } from './CherryCloudLoopbackCallback'
 
 const REQUEST_TIMEOUT_MS = 30_000

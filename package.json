@@ -1,6 +1,6 @@
 {
   "name": "CherryStudio",
-  "version": "2.2.6-kx.1",
+  "version": "2.2.12-kx.1",
   "private": true,
   "description": "A powerful AI assistant for producer.",
   "homepage": "https://github.com/Kon-x/cherry-studio",
@@ -125,6 +125,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.129.0",
+    "@cherryinternal/accounts-portal": "0.3.1",
     "@cherrystudio/sandbox": "workspace:*",
     "@firecrawl/anydoc": "0.2.5",
     "@google/genai": "3.6.1",
