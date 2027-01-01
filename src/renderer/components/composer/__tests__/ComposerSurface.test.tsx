@@ -120,7 +120,7 @@ vi.mock('@cherrystudio/ui', () => ({
     variant: _variant,
     ...props
   }: ButtonHTMLAttributes<HTMLButtonElement> & { size?: string; variant?: string }) => {
-    void _variant
+    _variant
 
     return (
       <button type="button" data-size={size} {...props}>
@@ -461,7 +461,7 @@ async function primeComposerClipboardSessionCache(plainText: string, fragment: s
     configurable: true,
     value: class {
       constructor(_items: Record<string, Blob>) {
-        void _items
+        _items
       }
     }
   })

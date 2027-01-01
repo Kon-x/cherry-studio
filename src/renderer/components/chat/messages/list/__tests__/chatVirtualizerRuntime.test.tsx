@@ -66,7 +66,7 @@ function RuntimeDomProbe({
   topicId,
   topPadding
 }: RuntimeDomProbeProps) {
-  void nonce
+  nonce
   const runtime = useChatVirtualizerRuntime({
     items,
     getItemKey: getStringItemKey,

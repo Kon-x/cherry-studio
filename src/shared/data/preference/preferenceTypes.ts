@@ -2,12 +2,15 @@ import * as z from 'zod'
 
 import type { RemoteProviderId, WebSearchCapability as SharedWebSearchCapability } from '@cherrystudio/web-search'
 import type { BootConfigPreferenceKeys } from '@shared/data/bootConfig/bootConfigTypes'
+import type { LocalChatSettings } from '@shared/data/presets/localLlm'
+import type { LocalModelBundleId } from '@shared/data/presets/localModel'
 import type { UniqueModelId } from '@shared/data/types/model'
 import type { ShortcutBinding } from '@shared/utils/shortcut'
 
 import type { PreferenceSchemas } from './preferenceSchemas'
 
-export type { ConversationListSort } from '../types/conversationList'
+export type { AgentSessionShowConfig, AgentSessionShowField, ConversationListSort } from '../types/conversationList'
+export type LocalChatModelSettings = Partial<Record<LocalModelBundleId, LocalChatSettings>>
 
 /** DB-backed preferences only (stored in SQLite) */
 export type PreferenceDefaultScopeType = PreferenceSchemas['default']
@@ -36,10 +39,29 @@ export type PreferenceShortcutType = {
 /** Global menu presentation mode: native system menus or Cherry custom menus. */
 export type MenuPresentationMode = 'native' | 'cherry'
 
+export type TerminalCursorStyle = 'block' | 'bar' | 'underline'
+
 /** Side of a wide Agent file pane that holds the file tree. */
 export type AgentFilePaneTreePosition = 'left' | 'right'
 
 export type AgentDetailsSectionConfig = { id: string; visible: boolean }
+
+export type AgentWorkbenchDockPosition = 'right' | 'bottom'
+
+export type AgentWorkbenchConfig = {
+  order: string[]
+  pinnedIds: string[]
+  hiddenIds: string[]
+  dockPosition: AgentWorkbenchDockPosition
+}
+
+export type AgentWorkbenchHintsConfig = {
+  launcherHintDismissed: boolean
+  terminalDockHintDismissed: boolean
+  hasMovedDock: boolean
+  tipsDisabled: boolean
+  seenToolIds: string[] | null
+}
 
 export type OnboardingProviderSetupStatus = 'pending' | 'completed' | 'skipped'
 
@@ -406,3 +428,9 @@ export type CustomToolDefinition = {
   tool: string
   requestedVersion?: string
 }
+
+export type HtmlArtifactDefaultView = 'preview' | 'code'
+
+export type ContextUsageDisplayFormat = 'compact' | 'exact'
+
+export type RemoteRelayMode = 'auto' | 'official' | 'custom'

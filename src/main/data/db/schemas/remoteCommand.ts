@@ -1,4 +1,5 @@
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 import { createUpdateTimestamps } from './_columnHelpers'
 import { apiGatewayPairedDeviceTable } from './apiGatewayPairedDevice'
@@ -22,7 +23,12 @@ export const remoteCommandTable = sqliteTable(
     admittedAt: integer().notNull(),
     ...createUpdateTimestamps
   },
-  (t) => [primaryKey({ columns: [t.deviceId, t.grantId, t.commandId] })]
+  (t) => [
+    primaryKey({ columns: [t.deviceId, t.grantId, t.commandId] }),
+    index('remote_command_accepted_status_idx')
+      .on(t.status)
+      .where(sql`${t.status} = 'accepted'`)
+  ]
 )
 
 export type RemoteCommandRow = typeof remoteCommandTable.$inferSelect

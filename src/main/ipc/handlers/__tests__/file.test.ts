@@ -256,9 +256,9 @@ describe('fileHandlers', () => {
     const invalidEntry: InputFor<'file.read'> = entryHash
     // @ts-expect-error — range reads cannot request a bound content hash
     const invalidRange: InputFor<'file.read'> = rangeHash
-    void valid
-    void invalidEntry
-    void invalidRange
+    valid
+    invalidEntry
+    invalidRange
   })
 
   it('reads binary content from a managed entry through the generic FileHandle route', async () => {

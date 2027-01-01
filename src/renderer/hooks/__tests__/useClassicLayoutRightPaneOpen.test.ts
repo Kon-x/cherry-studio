@@ -13,7 +13,7 @@ const useMismatchedWindowCachePair = () => {
   // @ts-expect-error number persistence cannot seed a boolean window cache
   return useWindowScopedPersistCache('ui.chat.sidebar.width', 'ui.window.chat.right_pane_open_override')
 }
-void useMismatchedWindowCachePair
+useMismatchedWindowCachePair
 
 describe('useClassicLayoutRightPaneOpen', () => {
   beforeEach(() => {

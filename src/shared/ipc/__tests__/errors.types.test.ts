@@ -14,12 +14,12 @@ describe('IpcErrorCode open-enum type contract', () => {
     // Fails to compile if the `| (string & {})` tail is ever dropped (closed union),
     // which would also break IpcError.fromJSON at the deserialization boundary.
     const domainCode: IpcErrorCode = 'mcp.tool_timeout'
-    void domainCode
+    domainCode
   })
 
   it('is itself assignable to string, so codes survive as SerializedIpcError.code over the wire', () => {
     const wireCode: string = IpcErrorCode.INTERNAL
-    void wireCode
+    wireCode
   })
 
   it('preserves the framework literals (`as const`, not widened to string)', () => {

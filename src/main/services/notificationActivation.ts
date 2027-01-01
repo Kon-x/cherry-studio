@@ -4,6 +4,7 @@ import { notificationRecordService } from '@data/services/NotificationRecordServ
 import { topicService } from '@data/services/TopicService'
 import { loggerService } from '@logger'
 import { t } from '@main/i18n'
+import type { NotificationTarget } from '@shared/data/types/notification'
 import type { ConversationNavigationTarget } from '@shared/types/navigation'
 
 import { openNotificationInMainWindow, openRouteInMainWindow } from './mainWindowNavigation'
@@ -14,8 +15,19 @@ export async function activateNotification(id: string): Promise<void> {
   const record = notificationRecordService.getById(id)
   if (!record) throw new Error(t('notification.center.target_unavailable'))
   notificationRecordService.markRead(id)
-  const target = record.target
-  if (!target) return
+  if (!record.target) return
+  await activateNotificationTarget(record.target, { recordId: id, eventKey: record.eventKey })
+}
+
+/** Opens an OS notification target without requiring a notification-center record. */
+export async function activateNotificationTarget(
+  target: NotificationTarget | null | undefined,
+  options: { recordId?: string; eventKey?: string } = {}
+): Promise<void> {
+  if (!target) {
+    application.get('MainWindowService').showMainWindow()
+    return
+  }
   if (target.kind === 'conversation') {
     try {
       if (target.conversationType !== 'assistant') throw new Error('Retired conversation')
@@ -39,8 +51,12 @@ export async function activateNotification(id: string): Promise<void> {
       throw new Error(t('notification.center.target_unavailable'))
     }
     openRouteInMainWindow(`/app/knowledge?baseId=${encodeURIComponent(target.baseId)}`)
+  } else if (options.recordId) {
+    openNotificationInMainWindow(options.recordId)
+  } else if (target.kind === 'release') {
+    openRouteInMainWindow('/settings/about')
   } else {
-    openNotificationInMainWindow(id)
+    application.get('MainWindowService').showMainWindow()
   }
 }
 

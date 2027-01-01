@@ -41,7 +41,7 @@ vi.mock('@cherrystudio/ui', () => ({
     closeOnOverlayClick,
     ...props
   }: React.HTMLAttributes<HTMLDivElement> & { closeOnOverlayClick?: boolean }) => {
-    void closeOnOverlayClick
+    closeOnOverlayClick
     return (
       <div role="dialog" {...props}>
         {children}

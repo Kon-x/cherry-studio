@@ -106,6 +106,19 @@ export function buildPathRegistry() {
       : path.join(__dirname, '../../migrations/sqlite-drizzle'),
 
     // -- D. feature.* — grouped by feature, physical location is irrelevant --
+    'feature.terminal.scope_helper_file': path.join(
+      app.getAppPath().replace(/\.asar$/, '.asar.unpacked'),
+      'resources',
+      'binaries',
+      `${process.platform}-${process.arch}`,
+      process.platform === 'win32' ? 'terminal-scope.exe' : 'terminal-scope'
+    ),
+    'feature.terminal.ghostty': path.join(appRootResources, 'terminal', 'ghostty'),
+    'feature.terminal.integration': path.join(
+      app.isPackaged ? appExtraResources : appRootResources,
+      'terminal',
+      'shellIntegration'
+    ),
     'feature.external_app.native_file': path.join(
       appRootResources,
       'binaries',
@@ -121,6 +134,9 @@ export function buildPathRegistry() {
     ),
 
     'feature.remote_access.identity_file': path.join(appUserDataRuntime, 'remote-identity.enc'),
+    'feature.remote_access.staged_identity_file': path.join(appUserDataRuntime, 'remote-identity.enc.pending'),
+    'feature.remote_access.identity_backup_file': path.join(appUserDataRuntime, 'remote-identity.enc.bak'),
+    'feature.remote_access.identity_reset_file': path.join(appUserDataRuntime, 'remote-identity.reset'),
     // Plaintext fallback (0600) used only when no OS key store is available
     'feature.remote_access.plain_identity_file': path.join(appUserDataRuntime, 'remote-identity.key'),
 
@@ -136,6 +152,9 @@ export function buildPathRegistry() {
     // Local embedding model cache (transformers.js HF cache root, downloaded on first use)
     'feature.embedding.models': path.join(appUserDataRuntime, 'models', 'qwen3-embedding'),
 
+    // Managed Windows PowerShell 7 portable runtime, downloaded silently when missing on Windows.
+    'feature.binary.powershell': path.join(appUserDataToolchain, 'powershell'),
+
     // onnxruntime-node native binary (napi addon + shared lib), downloaded on first
     // use of local embedding or local OCR — see ai/localModel's shared artifacts.
     'feature.onnxruntime.binary': path.join(appUserDataToolchain, 'onnxruntime'),
@@ -147,6 +166,10 @@ export function buildPathRegistry() {
     'feature.asr.qwen3': path.join(appUserDataRuntime, 'models', 'qwen3-asr-1.7b-8bit'),
     'feature.asr.funasr': path.join(appUserDataRuntime, 'models', 'funasr-nano'),
     'feature.mlx.binary': path.join(appUserDataToolchain, 'mlx-node'),
+
+    'feature.ffmpeg.binary': path.join(appUserDataToolchain, 'ffmpeg'),
+    'feature.llama_server.binary': path.join(appUserDataToolchain, 'llama-server'),
+    'feature.llm.models': path.join(appUserDataRuntime, 'models', 'gguf'),
     'feature.tts.qwen3': path.join(appUserDataRuntime, 'models', 'qwen3-tts-0.6b-customvoice-8bit'),
     'feature.tts.kokoro': path.join(appUserDataRuntime, 'models', 'kokoro-multi-lang-v1.1'),
 
@@ -223,10 +246,52 @@ export function buildPathRegistry() {
     'feature.ovms.ovocr': path.join(CHERRY_HOME, 'ovms', 'ovocr'),
 
     'feature.mini_app.logs': path.join(LOGS_DIR, 'mini-apps'),
-    // Historical files remain included in backups without starting an Agent runtime.
-    'feature.agents.claude.root': path.join(appUserDataData, 'Agents', '.claude'),
+    // Agents
+    'feature.agents.command_parser_assets': path.join(app.getAppPath(), 'out', 'main', 'assets', 'command-parsers'),
+    'feature.agents.remote_avatar_assets': path.join(app.getAppPath(), 'out', 'main', 'assets', 'remote-agent-avatars'),
+    'feature.agents.local_avatar_sources': path.join(app.getAppPath(), 'packages', 'ui', 'icons'),
+    'feature.code_cli.skills.builtin': path.join(appRootResources, 'code-cli-skills'), // conditional Code Mate skill templates (read-only)
+    'feature.agents.skills.builtin': path.join(appRootResources, 'skills'), // bundled skill templates (read-only)
+    'feature.agents.skills': path.join(appUserDataData, 'Skills'), // installed skills storage
+    'feature.agents.skills.install.temp': path.join(appTemp, 'skill-install'),
+    'feature.agents.claude.sandbox_status.temp': path.join(appTemp, 'claude-sandbox-status'),
+    'feature.agents.claude.root': path.join(appUserDataData, 'Agents', '.claude'), // v1 userData/.claude is copied here during v2 migration
+    'feature.agents.claude.skills': path.join(appUserDataData, 'Agents', '.claude', 'skills'), // symlinks → feature.agents.skills
+    // Claude Code's own session transcripts under Cherry's config dir. A registry key
+    // (not a joined path) so the orphan sweep can never be pointed at the user's ~/.claude.
+    'feature.agents.claude.projects': path.join(appUserDataData, 'Agents', '.claude', 'projects'),
+    'feature.agents.channels': path.join(appUserDataData, 'Channels'),
+    'feature.agents.launch_overlays': path.join(appUserDataData, 'Agents', 'LaunchOverlays'), // per-launch CLI homes; reconciled and removed by LocalAgentOverlayService
+    // NOTE(app-managed-dirs): pi dirs are new in this PR and freely relocatable —
+    // pi resume tokens persist the pi session id, never a filesystem path.
+    'feature.agents.pi.root': path.join(appUserDataData, 'Agents', '.pi'), // Cherry-owned pi coding-agent home; passed explicitly as agentDir
+    'feature.agents.pi.sessions': path.join(appUserDataData, 'Agents', '.pi', 'sessions'), // Passed explicitly as sessionDir
+    'feature.agents.outputs': path.join(appUserDataData, 'Agents', '.outputs'),
+    'feature.agents.durable.stores': path.join(appUserDataData, 'Agents', '.durable'),
+    'feature.agents.data': path.join(appUserDataData, 'Agents'), // per-agent identity + memory data
+    'feature.agents.forks': path.join(appUserDataData, 'Agents', '.forks'), // owned fork snapshots; retained for Pi lineage
+    'feature.agents.system_workspaces': path.join(appUserDataData, 'Agents', 'system'), // app-owned session workspaces
+    'feature.agents.projects': path.join(CHERRY_HOME, 'projects'), // user-created empty project directories
+    'feature.agents.builtin': path.join(appRootResources, 'builtin-agents'), // bundled agent templates (read-only)
+    'feature.agents.assistant.manifest.file': path.join(
+      appRootResources,
+      'builtin-agents',
+      'cherry-assistant',
+      'product-manifest.json'
+    ),
 
-    // Files / Notes / Knowledgebase
+    // Plugins: disposable cache, private data (`PLUGIN_DATA`), user-owned assets, immutable packages, and install staging
+    'feature.plugins.cache': path.join(appUserData, 'Cache', 'Plugins'),
+    'feature.plugins.data': path.join(appUserDataData, 'Plugins'),
+    'feature.plugins.user_assets': path.join(appUserDataData, 'PluginAssets'),
+    'feature.plugins.user_assets.worktrees': path.join(CHERRY_HOME, 'worktrees'),
+    'feature.plugins.user_assets.repos': path.join(CHERRY_HOME, 'repos'),
+    'feature.plugins.packages': path.join(appUserDataData, 'PluginsPackages'),
+    'feature.plugins.uninstalls': path.join(appUserDataData, '.plugin-uninstalls'),
+    'feature.plugins.staging': path.join(appTemp, 'plugin-install'),
+
+    // Files / Notes / Knowledgebase / AI media variant cache
+    'feature.ai.media_cache': path.join(appUserData, 'Cache', 'AiMedia'),
     'feature.files.data': path.join(appUserDataData, 'Files'),
     'feature.notes.data': path.join(appUserDataData, 'Notes'),
     'feature.knowledgebase.data': path.join(appUserDataData, 'KnowledgeBase'),
@@ -346,9 +411,13 @@ const NO_ENSURE = [
   'app.root',
   'app.install',
   'app.exe_file',
+  'app.portable_executable',
   'app.extra_resources',
   'feature.voice.helper_file',
   'feature.binary.data.uv_cache',
+  'feature.terminal.scope_helper_file',
+  'feature.terminal.ghostty',
+  'feature.terminal.integration',
   'feature.external_app.native_file',
   'app.root.resources',
   'app.root.resources.scripts',
@@ -366,7 +435,24 @@ const NO_ENSURE = [
   'feature.binary.data.cache',
   'feature.binary.data.npm_cache',
   'feature.binary.data.aube_metadata_cache',
-  'feature.binary.data.uv_cache'
+  'feature.binary.data.uv_cache',
+  'feature.binary.powershell',
+  // AgentSessionService stores this path through DataApi. The runtime creates
+  // the concrete session directory later, keeping database writes filesystem-free.
+  'feature.agents.system_workspaces',
+  // Materialized lazily only when the user creates an empty project inside it.
+  'feature.agents.projects',
+  // Claude Code owns materialization of its transcript store.
+  'feature.agents.claude.projects',
+  // Plugin path roots; each plugin materializes its own `<pluginId>` subdirectory on demand.
+  'feature.plugins.cache',
+  'feature.plugins.data',
+  'feature.plugins.user_assets',
+  'feature.plugins.user_assets.worktrees',
+  'feature.plugins.user_assets.repos',
+  'feature.plugins.packages',
+  'feature.plugins.uninstalls',
+  'feature.plugins.staging'
 ] as const satisfies readonly NoEnsureEntry[]
 
 /** Whether Application.getPath() should auto-create the directory for this key. */

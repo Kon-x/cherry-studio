@@ -48,7 +48,7 @@ vi.mock('@cherrystudio/ui', () => ({
     variant,
     ...props
   }: ComponentProps<'button'> & { loading?: boolean; variant?: string }) => {
-    void variant
+    variant
     return (
       <button {...props} type="button" disabled={disabled || loading} aria-busy={loading || undefined}>
         {children}

@@ -23,8 +23,10 @@ import { prepareBackupRestoreSession, runBackupRestoreGate } from '@main/core/pr
 import { configureChromiumFlags } from '@main/core/preboot/chromiumFlags'
 import { initCrashTelemetry } from '@main/core/preboot/crashTelemetry'
 import { runLegacyUpgradeGate } from '@main/core/preboot/legacyUpgradeGate'
+import { sanitizeProcessEnv } from '@main/core/preboot/sanitizeProcessEnv'
 import { requireSingleInstance } from '@main/core/preboot/singleInstance'
 import { resolveUserDataLocation } from '@main/core/preboot/userDataLocation'
+import { watchDatabaseUpgradeWindow } from '@main/services/databaseUpgradeWindow'
 import { runDataReset } from '@main/services/dataReset'
 import { initSentry } from '@main/services/errorReporting'
 import { CHERRY_MEDIA_SCHEME_DECLARATION } from '@main/services/mediaProtocol'
@@ -35,6 +37,7 @@ import { getApplicationId } from '@main/utils/appEdition'
 import { registerIpc } from './ipc'
 import { versionService } from './services/VersionService'
 
+sanitizeProcessEnv()
 // should be the first to resolveUserDataLocation()
 resolveUserDataLocation()
 requireSingleInstance()
@@ -76,9 +79,8 @@ const startApp = async () => {
     app.setAppUserModelId(`${getApplicationId()}${app.isPackaged ? '' : '.Development'}`)
   }
 
-  // Start lifecycle (BeforeReady runs parallel with app.whenReady)
   application.registerAll(serviceList)
-  const bootstrapPromise = application.bootstrap()
+  const bootstrapPromise = application.bootstrap(watchDatabaseUpgradeWindow)
 
   await app.whenReady()
   // Wait for lifecycle bootstrap (all core services are now ready)

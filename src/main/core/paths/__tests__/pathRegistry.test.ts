@@ -61,7 +61,7 @@ describe('buildPathRegistry', () => {
     }
   )
 
-  it.each(['feature.pdfjs.cmaps', 'feature.pdfjs.standard_fonts'] as const)(
+  it.each(['feature.terminal.integration', 'feature.pdfjs.cmaps', 'feature.pdfjs.standard_fonts'] as const)(
     'reads %s from the extraResources directory electron-builder ships',
     (key) => {
       const repoRoot = path.resolve(import.meta.dirname, '../../../../..')
@@ -341,6 +341,10 @@ describe('pathRegistry.shouldAutoEnsure', () => {
   describe('NO_ENSURE exact keys — read-only build artifacts', () => {
     it('returns false for app.exe_file', () => {
       expect(shouldAutoEnsure('app.exe_file')).toBe(false)
+    })
+
+    it('returns false for app.portable_executable', () => {
+      expect(shouldAutoEnsure('app.portable_executable')).toBe(false)
     })
 
     it('returns false for app.root', () => {

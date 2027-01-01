@@ -114,6 +114,7 @@ export type ResolvedMenuItem<TCommand extends string = string> =
       iconKey?: string
       shortcutLabel: string
       accelerator?: string
+      disabledReason?: string
     }
   | {
       type: 'submenu'
@@ -140,11 +141,13 @@ export type NativePopupMenuItem<TCommand extends string = string> =
       iconKey?: string
       shortcutLabel: string
       accelerator?: string
+      disabledReason?: string
     }
   | {
       type: 'submenu'
       label: string
       enabled: boolean
+      disabledReason?: string
       iconKey?: string
       children: NativePopupMenuItem<TCommand>[]
     }
@@ -156,6 +159,7 @@ export type NativePopupMenuItem<TCommand extends string = string> =
       checked?: boolean
       shortcutLabel?: string
       accelerator?: string
+      disabledReason?: string
     }
 
 export interface NativePopupMenuModel<TCommand extends string = string> {

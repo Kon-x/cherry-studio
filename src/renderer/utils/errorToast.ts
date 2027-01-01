@@ -12,6 +12,7 @@ export interface ErrorToastPresentation {
 }
 
 export const errorToastPresentations: Record<ErrorCategory, ErrorToastPresentation> = {
+  dsh: { type: 'warning' },
   auth: { type: 'warning', action: 'configure' },
   bad_request: { type: 'warning' },
   permission: { type: 'warning' },

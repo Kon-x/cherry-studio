@@ -158,7 +158,7 @@ export const REGRESSION_CASES = [
   },
   {
     id: 'MP-139',
-    title: 'Tool settings (web search, file processing)',
+    title: 'Tool settings (file processing)',
     tasks: ['mcp', 'tool-settings'],
     phase: 'integrations',
     capabilities: []
@@ -202,6 +202,13 @@ export const REGRESSION_CASES = [
     id: 'MP-44',
     title: 'Pin topics and reorder by dragging',
     tasks: ['topics'],
+    phase: 'topics',
+    capabilities: []
+  },
+  {
+    id: 'MP-45',
+    title: 'Topic list grouping and display mode',
+    tasks: ['topics', 'daily-20261211'],
     phase: 'topics',
     capabilities: []
   },

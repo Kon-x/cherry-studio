@@ -4,7 +4,7 @@ import { application } from '@application'
 import { temporaryChatService } from '@data/services/TemporaryChatService'
 import { readToolResult } from '@main/ai/messages/toolResultRead'
 import { generateProfileStarters } from '@main/ai/profileStarters'
-import { AiStreamAdmissionError, type MainDispatchRequest, persistentChatContextProvider } from '@main/ai/streamManager'
+import { AiStreamAdmissionError, type MainDispatchRequest } from '@main/ai/streamManager'
 import type { MessageProjectionUpdate } from '@shared/ai/messageProjection'
 import { ErrorCode, isDataApiError } from '@shared/data/api/errors'
 import { aiErrorCodes } from '@shared/ipc/errors/ai'
@@ -44,10 +44,10 @@ export const aiHandlers: IpcHandlersFor<typeof aiRequestSchemas> = {
   'ai.temporary_topic.persist': async ({ id }) => {
     temporaryChatService.persist(id)
   },
-  'ai.topic.estimate_context': async ({ topicId, anchorId, modelId, fillsAnchor }) => {
+  'ai.topic.estimate_context': async ({ topicId }) => {
     if (temporaryChatService.hasTopic(topicId)) return null
     try {
-      return await persistentChatContextProvider.estimateContextPreview(topicId, anchorId, modelId, fillsAnchor)
+      return null
     } catch (error) {
       if (isDataApiError(error) && error.code === ErrorCode.NOT_FOUND) return null
       throw error

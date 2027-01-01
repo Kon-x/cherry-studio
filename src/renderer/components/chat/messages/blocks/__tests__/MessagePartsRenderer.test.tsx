@@ -73,7 +73,7 @@ vi.mock('@renderer/types/file', () => ({
 
 vi.mock('motion/react', () => {
   const Div = ({ ref, children, variants, initial, animate, style, ...props }: any) => {
-    void initial
+    initial
     const target = typeof animate === 'string' ? variants?.[animate] : animate
     const opacity = target?.opacity
     const x = target?.x

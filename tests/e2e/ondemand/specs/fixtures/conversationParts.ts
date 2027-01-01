@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url'
 import type { CherryMessagePart } from '../../../../../src/shared/data/types/message'
 import type { CherryDataPartTypes } from '../../../../../src/shared/data/types/uiParts'
 
-type PersistedDataKind = Exclude<keyof CherryDataPartTypes, 'retry'>
+type PersistedDataKind = Exclude<keyof CherryDataPartTypes, 'retry' | 'scheduled-run-report'>
 
 export const catalogueReport = [
   '## Catalogue review',
@@ -14,13 +14,6 @@ export const catalogueReport = [
 
 export function conversationParts(origin: string, attachment: string, forkSource: string) {
   const data = {
-    'acp-content': {
-      type: 'data-acp-content',
-      data: {
-        content: { type: 'resource', resource: { uri: origin + '/inventory.txt', text: 'Fixture inventory' } },
-        reasoning: false
-      }
-    },
     'agent-plan': {
       type: 'data-agent-plan',
       data: { entries: [{ content: 'Review inventory', priority: 'medium', status: 'completed' }] }
@@ -209,7 +202,7 @@ export function conversationParts(origin: string, attachment: string, forkSource
     [data.compact, data['compaction-anchor']],
     [data['conversation-reset'], data['agent-session-fork']],
     [data['imported-status'], data.error],
-    [data['agent-task-event'], data['knowledge-scope'], data['agent-plan'], data['acp-content']]
+    [data['agent-task-event'], data['knowledge-scope'], data['agent-plan']]
   ]
   return { history, clear: data.clear, code }
 }

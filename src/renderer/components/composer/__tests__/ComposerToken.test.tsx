@@ -114,9 +114,9 @@ vi.mock('@cherrystudio/ui', async (importOriginal) => {
       const { open, triggerRef } = React.use(PopoverContext)
       const contentRef = React.useRef<HTMLDivElement | null>(null)
       const previousOpenRef = React.useRef(open)
-      void _align
-      void _side
-      void _sideOffset
+      _align
+      _side
+      _sideOffset
 
       React.useEffect(() => {
         if (!open) return
@@ -168,7 +168,7 @@ vi.mock('@cherrystudio/ui', async (importOriginal) => {
     },
     PopoverTrigger: ({ children, asChild: _asChild }: { children: ReactNode; asChild?: boolean }) => {
       const { triggerRef } = React.use(PopoverContext)
-      void _asChild
+      _asChild
 
       if (!React.isValidElement(children)) return children
 

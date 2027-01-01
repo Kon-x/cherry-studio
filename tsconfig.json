@@ -14,6 +14,8 @@
     "emitDecoratorMetadata": true,
     "useDefineForClassFields": true,
     "paths": {
+      "@cherrystudio/agent-runtime/tools": ["./src/shared/ai/agentRuntimeTools.ts"],
+      "@cherrystudio/agent-runtime/stdio": ["./src/shared/ai/agentRuntimeStdio.ts"],
       "@renderer/*": ["./src/renderer/*"],
       "@shared/*": ["./src/shared/*"],
       "@cherrystudio/provider-registry": ["./packages/provider-registry/src/index.ts"],

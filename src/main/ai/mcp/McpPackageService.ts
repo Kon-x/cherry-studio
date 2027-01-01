@@ -628,23 +628,63 @@ export class McpPackageService extends BaseService {
     }
   }
 
-  public cleanupPackageServer(serverName: string): boolean {
+  public resolveCleanupDir(serverName: string, dxtPath?: string): string | null {
     try {
-      const serverDirName = `server-${serverName}`
-      const serverDir = ensurePathWithin(this.mcpDir, path.join(this.mcpDir, serverDirName))
+      const trimmedDxtPath = dxtPath?.trim()
+      if (trimmedDxtPath) {
+        const resolvedDxtDir = this.resolveContainedMcpDir(trimmedDxtPath)
+        if (!resolvedDxtDir) {
+          return null
+        }
+        if (fs.existsSync(resolvedDxtDir)) {
+          return resolvedDxtDir
+        }
+      }
 
-      if (fs.existsSync(serverDir)) {
-        logger.debug(`Removing package server directory: ${serverDir}`)
-        fs.rmSync(serverDir, { recursive: true, force: true })
+      const serverDir = ensurePathWithin(this.mcpDir, path.join(this.mcpDir, `server-${serverName}`))
+      return fs.existsSync(serverDir) ? serverDir : null
+    } catch {
+      return null
+    }
+  }
+
+  public cleanupPackageServer(serverName: string, dxtPath?: string): boolean {
+    try {
+      const targetDir = this.resolveCleanupDir(serverName, dxtPath)
+      if (targetDir) {
+        logger.debug(`Removing package server directory: ${targetDir}`)
+        fs.rmSync(targetDir, { recursive: true, force: true })
         return true
       }
 
-      logger.warn(`Server directory not found: ${serverDir}`)
+      logger.warn(`Server directory not found: ${dxtPath?.trim() || path.join(this.mcpDir, `server-${serverName}`)}`)
       return false
     } catch (error) {
       logger.error('Failed to cleanup package server:', error as Error)
       return false
     }
+  }
+
+  public normalizePackageDirKey(targetPath: string): string {
+    let resolved = path.resolve(targetPath)
+    if (fs.existsSync(resolved)) {
+      try {
+        resolved = fs.realpathSync(resolved)
+      } catch {
+        // Keep lexical path.resolve when realpath fails on transient entries.
+      }
+    }
+    return process.platform === 'win32' || process.platform === 'darwin' ? resolved.toLowerCase() : resolved
+  }
+
+  private resolveContainedMcpDir(targetPath: string): string | null {
+    const resolved = path.resolve(targetPath)
+    return this.isWithinDir(path.resolve(this.mcpDir), resolved) ? resolved : null
+  }
+
+  private isWithinDir(baseDir: string, targetPath: string): boolean {
+    const relative = path.relative(baseDir, targetPath)
+    return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
   }
 
   public cleanup() {
@@ -658,5 +698,7 @@ export class McpPackageService extends BaseService {
     }
   }
 }
+
+export const mcpPackageService = new McpPackageService()
 
 export default McpPackageService

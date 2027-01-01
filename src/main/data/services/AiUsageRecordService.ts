@@ -125,6 +125,7 @@ export interface RecordAiInvocationInput {
     noCacheTokens?: number
     cacheReadTokens?: number
     cacheWriteTokens?: number
+    cacheWriteBillableTokens?: number
   }
   imageCount?: number
   providerCost?: {
@@ -500,7 +501,8 @@ function toMetrics(row: MetricsRow, currency: Currency | undefined): AiUsageReco
     recordCount: row.recordCount,
     requestCount: row.requestCount,
     estimatedRequestCount: row.estimatedRequestCount,
-    unpricedRequestCount: row.unpricedRequestCount
+    unpricedRequestCount: row.unpricedRequestCount,
+    turnCount: 0
   }
 }
 
@@ -522,7 +524,8 @@ function subtractMetrics(
     recordCount: Math.max(0, total.recordCount - sum((bucket) => bucket.recordCount)),
     requestCount: Math.max(0, total.requestCount - sum((bucket) => bucket.requestCount)),
     estimatedRequestCount: Math.max(0, total.estimatedRequestCount - sum((bucket) => bucket.estimatedRequestCount)),
-    unpricedRequestCount: Math.max(0, total.unpricedRequestCount - sum((bucket) => bucket.unpricedRequestCount))
+    unpricedRequestCount: Math.max(0, total.unpricedRequestCount - sum((bucket) => bucket.unpricedRequestCount)),
+    turnCount: Math.max(0, (total.turnCount ?? 0) - sum((bucket) => bucket.turnCount ?? 0))
   }
 }
 
@@ -820,7 +823,8 @@ function toTimelineMetrics(
     recordCount: row.recordCount,
     requestCount: row.requestCount,
     estimatedRequestCount: row.estimatedRequestCount,
-    unpricedRequestCount: row.unpricedRequestCount
+    unpricedRequestCount: row.unpricedRequestCount,
+    turnCount: 0
   }
 }
 
@@ -943,6 +947,7 @@ function getAiUsageRecordTimeline(query: AiUsageRecordTimelineQuery): AiUsageRec
         totalCacheReadTokens: Math.max(0, total.totalCacheReadTokens - sum((bucket) => bucket.totalCacheReadTokens)),
         totalCacheWriteTokens: Math.max(0, total.totalCacheWriteTokens - sum((bucket) => bucket.totalCacheWriteTokens)),
         recordCount,
+        turnCount: 0,
         requestCount: Math.max(0, total.requestCount - sum((bucket) => bucket.requestCount)),
         estimatedRequestCount: Math.max(0, total.estimatedRequestCount - sum((bucket) => bucket.estimatedRequestCount)),
         unpricedRequestCount: Math.max(0, total.unpricedRequestCount - sum((bucket) => bucket.unpricedRequestCount)),
@@ -1562,6 +1567,10 @@ export class AiUsageRecordService {
 
   timeline(query: AiUsageRecordTimelineQuery): AiUsageRecordTimelineResponse {
     return getAiUsageRecordTimeline(query)
+  }
+  /** Compatibility stub retained for usage pages after local agent retirement. */
+  localUsageSummary(_query: unknown): any {
+    return { totalSessions: 0, totalTurns: 0, totalTokens: 0 }
   }
 }
 

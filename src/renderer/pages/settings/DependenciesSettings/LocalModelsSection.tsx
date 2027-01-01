@@ -260,7 +260,14 @@ const LocalModelsSection: FC = () => {
     void ipcApi
       .request('local_model.list')
       .then((result) => {
-        if (mounted) setModels(result.models)
+        if (mounted)
+          setModels(
+            result.models.map((model) => ({
+              id: model.id,
+              capability: ((model as { capability?: LocalModelCapability; task?: LocalModelCapability }).capability ??
+                (model as { task?: LocalModelCapability }).task) as LocalModelCapability
+            }))
+          )
       })
       .catch((error) => logger.warn('Failed to list local models', error as Error))
     return () => {

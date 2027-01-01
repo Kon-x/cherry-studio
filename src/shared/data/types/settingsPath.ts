@@ -1,4 +1,9 @@
-export type SettingsPath = '/settings' | `/settings?${string}` | '/settings/provider' | `/settings/${string}`
+export type SettingsPath =
+  | '/settings'
+  | `/settings?${string}`
+  | '/settings/provider'
+  | `/settings/${string}`
+  | '/app/marketplace/mcp'
 
 export const DEFAULT_SETTINGS_PATH = '/settings/profile'
 

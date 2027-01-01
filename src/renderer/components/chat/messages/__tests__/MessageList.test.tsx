@@ -138,8 +138,8 @@ vi.mock('../layout/NarrowLayout', () => ({
     narrowMode?: boolean
     withSidePadding?: boolean
   } & HTMLAttributes<HTMLDivElement>) => {
-    void narrowMode
-    void withSidePadding
+    narrowMode
+    withSidePadding
     return <div {...props}>{children}</div>
   }
 }))

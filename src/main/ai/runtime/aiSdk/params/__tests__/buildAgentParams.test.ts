@@ -2868,7 +2868,7 @@ describe('resolveTools citation provenance', () => {
   it('reports citation capability for a selected first-party entry', async () => {
     registry.register(entry)
     const result = await resolveTools({ conversation: CONVERSATION }, undefined, makeModel(), false, [])
-    expect(result.hasCitableTools).toBe(true)
+    expect(result.citableTools).toContain('web_search')
   })
 
   it('does not report citation capability when a Gateway client tool overrides the name', async () => {
@@ -2883,7 +2883,7 @@ describe('resolveTools citation provenance', () => {
     )
 
     expect(result.tools?.web_search).toBe(customTool)
-    expect(result.hasCitableTools).toBe(false)
+    expect(result.citableTools).toEqual([])
   })
 })
 

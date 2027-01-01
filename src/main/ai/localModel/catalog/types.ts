@@ -1,5 +1,5 @@
 import type { PathKey } from '@main/core/paths/pathRegistry'
-import type { LocalModelBundleId, LocalModelCapability } from '@shared/data/presets/localModel'
+import type { LocalModelBundleId } from '@shared/data/presets/localModel'
 
 /**
  * Vocabulary of the local-model catalog: *what* can be installed, *where* its
@@ -116,7 +116,7 @@ export type BundleFile = BundleFileBase &
  */
 export interface ModelBundle {
   id: LocalModelBundleId
-  capability: LocalModelCapability
+  capability: string
   /** Install root; every {@link BundleFile.relPath} resolves under it. */
   installDirKey: PathKey
   /** Subdirectory of the install root the files actually live in. Present only where a

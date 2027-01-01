@@ -264,7 +264,7 @@ export function MarkdownLinkRenderer({
 }
 
 function MarkdownCodeRenderer({ children: rawChildren, className, node: _node }: MarkdownRendererProps<'code'>) {
-  void _node
+  _node
   const { text, language, isIncomplete } = useMarkdownCode(rawChildren, className)
   const isStreaming = useMarkdownStreaming()
 
@@ -287,7 +287,7 @@ export function MarkdownImageRenderer(props: MarkdownRendererProps<'img'>) {
   const { alt, node: _node, onError, src, style, ...imageProps } = props
   const { resolveImageSrc } = useMarkdownHost()
   const [failedSource, setFailedSource] = useState<string | null>(null)
-  void _node
+  _node
 
   if (!src) return null
 
@@ -325,7 +325,7 @@ export function MarkdownImageRenderer(props: MarkdownRendererProps<'img'>) {
 }
 
 function MarkdownPreRenderer({ node: _node, ...props }: MarkdownRendererProps<'pre'>) {
-  void _node
+  _node
   return <pre style={PRE_STYLE} {...props} />
 }
 

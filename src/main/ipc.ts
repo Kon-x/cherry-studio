@@ -140,12 +140,12 @@ export async function registerIpc() {
   )
 
   //copilot
-  handleGuarded(IpcChannel.Copilot_GetAuthMessage, copilotService.getAuthMessage.bind(copilotService))
-  handleGuarded(IpcChannel.Copilot_GetCopilotToken, copilotService.getCopilotToken.bind(copilotService))
-  handleGuarded(IpcChannel.Copilot_SaveCopilotToken, copilotService.saveCopilotToken.bind(copilotService))
-  handleGuarded(IpcChannel.Copilot_GetToken, copilotService.getToken.bind(copilotService))
-  handleGuarded(IpcChannel.Copilot_Logout, copilotService.logout.bind(copilotService))
-  handleGuarded(IpcChannel.Copilot_GetUser, copilotService.getUser.bind(copilotService))
+  handleGuarded(IpcChannel.Copilot_GetAuthMessage, copilotService.getAuthMessage.bind(copilotService) as any)
+  handleGuarded(IpcChannel.Copilot_GetCopilotToken, copilotService.getCopilotToken.bind(copilotService) as any)
+  handleGuarded(IpcChannel.Copilot_SaveCopilotToken, copilotService.saveCopilotToken.bind(copilotService) as any)
+  handleGuarded(IpcChannel.Copilot_GetToken, copilotService.getToken.bind(copilotService) as any)
+  handleGuarded(IpcChannel.Copilot_Logout, copilotService.logout.bind(copilotService) as any)
+  handleGuarded(IpcChannel.Copilot_GetUser, copilotService.getUser.bind(copilotService) as any)
 
   // nutstore
   handleGuarded(IpcChannel.Nutstore_GetSsoUrl, NutstoreService.getNutstoreSSOUrl.bind(NutstoreService))

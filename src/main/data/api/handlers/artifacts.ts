@@ -18,7 +18,7 @@ export const artifactHandlers: HandlersFor<ArtifactSchemas> = {
   '/assistants/:id/artifacts': {
     GET: async ({ params, query }) => {
       const parsed = parseQuery(query)
-      assistantDataService.getById(params.id)
+      assistantDataService.assertActive(params.id)
       return artifactService.list({ assistantId: params.id }, parsed)
     }
   }

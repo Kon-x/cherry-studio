@@ -27,7 +27,7 @@ export const MessagesContainer = ({
   $right,
   ...props
 }: ComponentPropsWithoutRef<'div'> & ContainerProps) => {
-  void $right
+  $right
   return (
     <div
       data-ui="chat.message-list"

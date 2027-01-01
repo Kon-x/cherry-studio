@@ -23,7 +23,7 @@ function mockRichClipboardWriteEnvironment(
     value: class {
       static supports = () => options.supportsCustomFormats ?? true
       constructor(_items: Record<string, Blob>) {
-        void _items
+        _items
       }
     }
   })

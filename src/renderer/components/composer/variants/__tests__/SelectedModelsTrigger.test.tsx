@@ -43,11 +43,11 @@ vi.mock('@cherrystudio/ui', () => {
       onPointerEnter?: () => void
       onPointerLeave?: () => void
     }) => {
-      void align
-      void side
-      void sideOffset
-      void onOpenAutoFocus
-      void onCloseAutoFocus
+      align
+      side
+      sideOffset
+      onOpenAutoFocus
+      onCloseAutoFocus
 
       return currentPopoverOpen ? (
         <div {...props} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>

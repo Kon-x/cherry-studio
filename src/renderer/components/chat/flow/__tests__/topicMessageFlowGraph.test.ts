@@ -26,7 +26,7 @@ function siblingNode(
   overrides: Partial<Omit<TreeNode, 'parentId'>> & Pick<TreeNode, 'id'>
 ): Omit<TreeNode, 'parentId'> {
   const { parentId: _parentId, ...node } = treeNode(overrides)
-  void _parentId
+  _parentId
 
   return node
 }

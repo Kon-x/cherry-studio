@@ -563,7 +563,7 @@ describe('useInfiniteQuery / useInfiniteFlatItems type contracts', () => {
       // mutate accepts the full subtype array (issue 14593 — would have failed
       // when mutate was typed `KeyedMutator<CursorPaginationResponse<T>[]>`).
       const _mutate: SWRInfiniteKeyedMutator<BranchMessagesResponse[]> = r.mutate
-      void [_firstPage, _activeNodeId, _mutate]
+      ;[_firstPage, _activeNodeId, _mutate]
     }
   })
 
@@ -571,7 +571,7 @@ describe('useInfiniteQuery / useInfiniteFlatItems type contracts', () => {
     if ((false as boolean) === true) {
       const r = useInfiniteQuery('/topics/:topicId/messages', { params: { topicId: '' } })
       // @ts-expect-error - `items` was removed; derive via useInfiniteFlatItems
-      void r.items
+      r.items
     }
   })
 
@@ -613,7 +613,7 @@ describe('useInfiniteQuery / useInfiniteFlatItems type contracts', () => {
       // messages is BranchMessage[] — assigning the head must match the page item
       // type, not collapse to unknown / any.
       const _first: BranchMessagesResponse['items'][number] | undefined = messages[0]
-      void _first
+      _first
     }
   })
 })

@@ -218,6 +218,14 @@ describe('TemporaryChatContextProvider', () => {
 
     expect(prepared.models[0].request.enableWebSearchOverride).toBe(true)
   })
+  it('passes a one-shot window on to the request, so it is not offered inline UI', async () => {
+    const prepared = await provider.prepareDispatch(makeSubscriber(), openReq({ oneShot: true }), {
+      hasLiveStream: false
+    })
+
+    expect(prepared.models[0].request.oneShot).toBe(true)
+  })
+
   it('retains a captured avatar before prepareDispatch first yields', async () => {
     const fileId = '019606a0-0000-7000-8000-00000000aa05'
     getAssistantByIdMock.mockReturnValue({

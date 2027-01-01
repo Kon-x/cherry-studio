@@ -196,6 +196,8 @@ export interface SendInput {
   lifecycle?: StreamLifecycle
   /** Admission-time snapshot; temporary/internal streams omit it. */
   isPersistentConversation?: boolean
+  /** Compatibility with fork callers resuming an approval. */
+  resumeApproval?: unknown
 }
 
 export interface SendResult {
@@ -325,8 +327,11 @@ function withCompactionAnchors(message: CherryUIMessage, exec: StreamExecution):
     const part: CherryMessagePart = { type: 'data-compaction-anchor', id: anchor.id, data: anchor.data }
     if (at >= 0) parts[at] = part
     else {
-      parts.push(part)
-      partIds?.push('')
+      let remaining = anchor.insertIndex
+      const next = parts.findIndex((p) => p.type !== 'data-compaction-anchor' && remaining-- === 0)
+      const index = next < 0 ? parts.length : next
+      parts.splice(index, 0, part)
+      partIds?.splice(index, 0, '')
     }
   }
   return { ...message, parts, partIds }
@@ -1345,6 +1350,11 @@ export class AiStreamManager extends BaseService {
   // ── Public: abort ─────────────────────────────────────────────────
 
   /** Abort all executions in a topic. */
+  abortAndClearTopic(topicId: string, clearMessages: () => void): void {
+    this.abort(topicId, 'user-stop')
+    clearMessages()
+  }
+
   abort(topicId: string, reason: string): void {
     const stream = this.activeStreams.get(topicId)
     if (!stream || !isLiveStatus(stream.status)) {
@@ -2146,8 +2156,13 @@ export class AiStreamManager extends BaseService {
           // otherwise reach the persisted message.
           const anchors = (exec.compactionAnchors ??= [])
           const at = anchors.findIndex((a) => a.id === anchorId)
-          if (at >= 0) anchors[at] = { id: anchorId, data }
-          else anchors.push({ id: anchorId, data })
+          if (at >= 0) anchors[at] = { id: anchorId, data, insertIndex: at }
+          else
+            anchors.push({
+              id: anchorId,
+              data,
+              insertIndex: (exec.finalMessage?.parts ?? []).filter((p) => p.type !== 'data-compaction-anchor').length
+            })
           exec.finalMessage = withCompactionAnchors(exec.finalMessage ?? ensureTerminalFinalMessage(exec), exec)
           this.projections.get(topicId)?.accumulate(modelId, exec.attemptId, exec.finalMessage)
         }

@@ -2,6 +2,7 @@ import { and, count, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm'
 
 import { application } from '@application'
 import { notifyDataApiDataChange } from '@data/dataApiDataChange'
+import { agentTaskRunTable } from '@data/db/schemas/agentTaskRun'
 import { appStateTable } from '@data/db/schemas/appState'
 import { notificationRecordTable as table } from '@data/db/schemas/notificationRecord'
 import type { DbOrTx } from '@data/db/types'
@@ -19,8 +20,20 @@ export type CreateNotificationRecordInput = Pick<
   'eventKey' | 'category' | 'kind' | 'title' | 'message' | 'createdAt'
 > & { target?: NotificationTarget | null; readAt?: number | null }
 
-const RETENTION_MS = 30 * 24 * 60 * 60 * 1000
-const visible = () => and(isNull(table.dismissedAt), gt(table.createdAt, Date.now() - RETENTION_MS))
+type NotificationListOptions = {
+  /** Legacy conversation records stay stored for activation, but never appear in the center. */
+  excludeConversationTargets?: boolean
+}
+
+export type TaskResultConsumption = {
+  consumed: boolean
+  record: NotificationRecord | null
+}
+
+/** How long a notification stays visible; older records wait for the daily sweep. */
+export const NOTIFICATION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+const visible = () => and(isNull(table.dismissedAt), gt(table.createdAt, Date.now() - NOTIFICATION_RETENTION_MS))
+const excludeConversationTargets = () => sql`json_extract(${table.target}, '$.kind') IS NOT 'conversation'`
 const notifyChanged = () =>
   notifyDataApiDataChange([
     { endpoint: '/notifications', kind: 'membership' },
@@ -40,22 +53,22 @@ class NotificationRecordService {
   }
 
   /** Keep the consumption tombstone after dismissal or history expiry, including suppressed outcomes. */
-  consumeTaskResult(eventKey: string, input: CreateNotificationRecordInput | null): NotificationRecord | null {
-    const record = application.get('DbService').withWriteTx((tx) => {
+  consumeTaskResult(eventKey: string, input: CreateNotificationRecordInput | null): TaskResultConsumption {
+    const outcome = application.get('DbService').withWriteTx((tx) => {
       const consumed = tx
         .insert(appStateTable)
         .values({ key: `notification:consumed:${eventKey}`, value: true })
         .onConflictDoNothing()
         .returning({ key: appStateTable.key })
         .get()
-      return consumed && input ? this.createTx(tx, input) : null
+      return { consumed: !!consumed, record: consumed && input ? this.createTx(tx, input) : null }
     })
-    if (record) notifyChanged()
-    return record
+    if (outcome.record) notifyChanged()
+    return outcome
   }
 
   private createTx(db: DbOrTx, input: CreateNotificationRecordInput): NotificationRecord | null {
-    if (input.createdAt <= Date.now() - RETENTION_MS) return null
+    if (input.createdAt <= Date.now() - NOTIFICATION_RETENTION_MS) return null
     const insert = db.insert(table).values({ ...input, target: input.target ?? null })
     const write =
       input.category === 'official' && input.kind === 'announcement'
@@ -87,7 +100,7 @@ class NotificationRecordService {
     )
   }
 
-  list(query: Partial<ListNotificationsQuery> = {}): NotificationPage {
+  list(query: Partial<ListNotificationsQuery> = {}, options: NotificationListOptions = {}): NotificationPage {
     const { category, cursor: rawCursor, limit } = ListNotificationsQuerySchema.parse(query)
     const ordering = keysetOrdering(table.createdAt, table.id, { major: 'desc', tie: 'desc' })
     const cursor = decodeListCursor(rawCursor, asNumericKey, 'notifications')
@@ -95,7 +108,12 @@ class NotificationRecordService {
       .select()
       .from(table)
       .where(
-        and(visible(), category ? eq(table.category, category) : undefined, cursor ? ordering.where(cursor) : undefined)
+        and(
+          visible(),
+          category ? eq(table.category, category) : undefined,
+          options.excludeConversationTargets ? excludeConversationTargets() : undefined,
+          cursor ? ordering.where(cursor) : undefined
+        )
       )
       .orderBy(...ordering.orderBy)
       .limit(limit + 1)
@@ -105,11 +123,17 @@ class NotificationRecordService {
     return { items, nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, last.id) : undefined }
   }
 
-  unreadCount(): number {
+  unreadCount(options: NotificationListOptions = {}): number {
     return this.db
       .select({ count: count() })
       .from(table)
-      .where(and(visible(), isNull(table.readAt)))
+      .where(
+        and(
+          visible(),
+          isNull(table.readAt),
+          options.excludeConversationTargets ? excludeConversationTargets() : undefined
+        )
+      )
       .get()!.count
   }
 
@@ -142,9 +166,19 @@ class NotificationRecordService {
         and(
           visible(),
           isNull(table.readAt),
-          sql`json_extract(${table.target}, '$.kind') = 'conversation'`,
-          sql`json_extract(${table.target}, '$.conversationType') = ${conversationType}`,
-          sql`json_extract(${table.target}, '$.conversationId') = ${conversationId}`
+          or(
+            and(
+              sql`json_extract(${table.target}, '$.kind') = 'conversation'`,
+              sql`json_extract(${table.target}, '$.conversationType') = ${conversationType}`,
+              sql`json_extract(${table.target}, '$.conversationId') = ${conversationId}`
+            ),
+            conversationType === 'agent'
+              ? and(
+                  sql`json_extract(${table.target}, '$.kind') = 'scheduled-task'`,
+                  sql`json_extract(${table.target}, '$.runId') in (select ${agentTaskRunTable.id} from ${agentTaskRunTable} where ${agentTaskRunTable.reportSessionId} = ${conversationId})`
+                )
+              : undefined
+          )
         )
       )
       .run()
@@ -164,7 +198,7 @@ class NotificationRecordService {
     if (
       this.db
         .delete(table)
-        .where(lte(table.createdAt, now - RETENTION_MS))
+        .where(lte(table.createdAt, now - NOTIFICATION_RETENTION_MS))
         .run().changes
     )
       notifyChanged()

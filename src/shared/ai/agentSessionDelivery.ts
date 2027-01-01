@@ -1,3 +1,5 @@
+import * as z from 'zod'
+
 /** Historical message metadata retained for database and backup compatibility. */
 export type AgentSessionDeliveryStatus = 'accepted' | 'delivering' | 'consumed' | 'failed'
 
@@ -22,3 +24,11 @@ export interface AgentSessionDelivery extends AgentSessionDeliveryEnvelope {
   inReplyTo: string | null
   turnRef: string | null
 }
+
+export const AgentSessionScheduledRunSchema = z.strictObject({
+  taskId: z.string().min(1),
+  taskName: z.string().min(1).optional(),
+  runId: z.string().min(1),
+  firedAt: z.iso.datetime()
+})
+export type AgentSessionScheduledRun = z.infer<typeof AgentSessionScheduledRunSchema>

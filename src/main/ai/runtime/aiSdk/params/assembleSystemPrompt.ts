@@ -21,7 +21,8 @@ export interface AssembleSystemPromptInput {
   tools?: ToolSet
   /** Entries hidden behind `tool_search`. Used to build the namespace inventory. */
   deferredEntries?: readonly ToolEntry[]
-  /** True only when a selected first-party lookup tool with the citation-id contract remains available. */
+  /** Selected first-party lookups including deferred entries. */
+  citableTools?: readonly string[]
   hasCitableTools?: boolean
   /** Add a volatile local-date anchor when this request can execute web search. */
   webSearchEnabled?: boolean
@@ -31,7 +32,16 @@ export interface AssembleSystemPromptInput {
 }
 
 export async function assembleSystemPrompt(input: AssembleSystemPromptInput): Promise<string | undefined> {
-  const { assistant, model, tools, deferredEntries, hasCitableTools = false, webSearchEnabled = false } = input
+  const {
+    assistant,
+    model,
+    tools,
+    deferredEntries,
+    citableTools,
+    hasCitableTools = false,
+    webSearchEnabled = false
+  } = input
+  const hasCitable = hasCitableTools || (citableTools?.length ?? 0) > 0
 
   const sections: string[] = []
 
@@ -50,7 +60,7 @@ export async function assembleSystemPrompt(input: AssembleSystemPromptInput): Pr
   // fs_read tool description carries the paging + coverage contract — so
   // conversations that never truncate pay nothing for it.
 
-  if (hasCitableTools) {
+  if (hasCitable) {
     sections.push(CITATIONS_SYSTEM_PROMPT)
   }
 
