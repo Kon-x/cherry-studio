@@ -1,6 +1,7 @@
 import zh from '../../../src/renderer/i18n/locales/zh-cn.json'
 import type { OutputFor } from '../../../src/shared/ipc/types'
 import { expect, test } from './fixtures/electron.fixture'
+import { ipcRequest } from './utils/ipc'
 import { openSettings } from './utils/navigation'
 
 test('Local Models opens with GGUF, OCR and speech download controls', async ({ mainWindow: page }, testInfo) => {
@@ -8,11 +9,22 @@ test('Local Models opens with GGUF, OCR and speech download controls', async ({ 
     await window.api.preference.set('app.language', 'zh-CN')
   })
   await page.reload()
-  const catalog = (await page.evaluate(() =>
-    window.api.ipcApi.request('local_model.list')
-  )) as OutputFor<'local_model.list'>
-  const gguf = catalog.models.find(({ task, tunedFor }) => task === 'llm' && !tunedFor)
-  expect(gguf, 'The real catalog must provide a portable GGUF model').toBeDefined()
+  const catalog = await ipcRequest<OutputFor<'local_model.list'>>(page, 'local_model.list')
+  let gguf: (typeof catalog.models)[number] | undefined
+  for (const model of catalog.models.filter(({ task, tunedFor }) => task === 'llm' && !tunedFor)) {
+    const status = await ipcRequest<OutputFor<'local_model.get_status'>>(page, 'local_model.get_status', {
+      id: model.id
+    })
+    if (status.status === 'not_downloaded') {
+      gguf = model
+      break
+    }
+  }
+  await testInfo.attach('Model catalog tasks', {
+    body: JSON.stringify({ models: catalog.models.map(({ id, task }) => ({ id, task })), selected: gguf?.id }),
+    contentType: 'application/json'
+  })
+  expect(gguf, 'The real catalog must provide a supported, not-yet-downloaded GGUF model').toBeDefined()
 
   await openSettings(page)
   await page
