@@ -78,7 +78,7 @@ describe('packaged dependency contents', () => {
   )
 
   it.each(['node_modules', 'node_modules/consumer/node_modules'])(
-    'excludes the Pi CLI, RPC bundles and terminal announcement image under %s while preserving the SDK',
+    'excludes the retired Pi CLI, RPC bundles and SDK under %s',
     (modules) => {
       const root = `${modules}/@earendil-works/pi-coding-agent`
       for (const file of [
@@ -95,16 +95,16 @@ describe('packaged dependency contents', () => {
         'dist/extensions/codemode/worker.js',
         'dist/modes/interactive/theme/dark.json'
       ]) {
-        expect(includesFile(`${root}/${file}`), file).toBe(true)
+        expect(includesFile(`${root}/${file}`), file).toBe(false)
       }
     }
   )
 
-  it('ships the Pi ACP bridge only at its external launch path', () => {
-    const resource = config.extraResources.find(({ to }) => to === 'pi-acp')!
-    expect(resource.from).toBe('out/pi-acp')
+  it('excludes retired Pi bridge and terminal assets from both package locations', () => {
+    expect(config.extraResources.some(({ to }) => to === 'pi-acp' || to.startsWith('terminal/'))).toBe(false)
     expect(includesFile('out/pi-acp/index.mjs')).toBe(false)
-    expect(includesFile('index.mjs', resource.filter ?? ['**/*'], path.join(projectRoot, resource.from))).toBe(true)
+    expect(includesFile('resources/terminal/ghostty/ghostty-vt.wasm')).toBe(false)
+    expect(includesFile('resources/terminal/shellIntegration/powershell.ps1')).toBe(false)
   })
 
   it.each([
@@ -121,21 +121,16 @@ describe('packaged dependency contents', () => {
       keep: ['ts-ebml/lib/tools.js', 'ebml/lib/ebml.js']
     },
     {
-      name: 'agent and network dependencies',
+      name: 'AI and network dependencies',
       exclude: [
         'ai/docs/00-introduction/index.mdx',
         '@ai-sdk/gateway/docs/00-ai-gateway.mdx',
         '@earendil-works/chord/docs/dependencies/index.html',
+        '@earendil-works/chord/dist/index.js',
         'undici/docs/docs/site.json',
         'bignumber.js/doc/API.html'
       ],
-      keep: [
-        'ai/dist/index.mjs',
-        '@ai-sdk/gateway/dist/index.js',
-        '@earendil-works/chord/dist/index.js',
-        'undici/index.js',
-        'bignumber.js/bignumber.js'
-      ]
+      keep: ['ai/dist/index.mjs', '@ai-sdk/gateway/dist/index.js', 'undici/index.js', 'bignumber.js/bignumber.js']
     },
     {
       name: 'vector stores, protobuf and streams',
@@ -275,11 +270,12 @@ describe('packaged dependency contents', () => {
           for (const file of [
             `${modules}/@koromix/koffi-${targetPlatform}-${targetArch}/package.json`,
             `${modules}/@koromix/koffi-${targetPlatform}-${targetArch}/${targetPlatform}_${targetArch}/koffi.node`,
-            `${modules}/selection-hook/prebuilds/${targetPlatform}-${targetArch}/selection.node`,
-            `${modules}/@earendil-works/pi-tui/native/${targetPlatform}/prebuilds/${targetPlatform}-${targetArch}/pi_tui.node`
+            `${modules}/selection-hook/prebuilds/${targetPlatform}-${targetArch}/selection.node`
           ]) {
             expect(includesFile(file, patterns), file).toBe(matchesTarget)
           }
+          const retiredPi = `${modules}/@earendil-works/pi-tui/native/${targetPlatform}/prebuilds/${targetPlatform}-${targetArch}/pi_tui.node`
+          expect(includesFile(retiredPi, patterns), retiredPi).toBe(false)
           if (!(targetPlatform === 'win32' && targetArch === 'arm64')) {
             const cursorFile = `${modules}/@cursor/sdk-${targetPlatform}-${targetArch}/bin/rg`
             const expectedCursor =

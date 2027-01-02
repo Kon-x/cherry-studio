@@ -1,3 +1,4 @@
+const { Arch } = require('electron-builder')
 const fs = require('fs')
 const path = require('path')
 

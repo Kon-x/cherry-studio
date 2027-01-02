@@ -19,12 +19,11 @@ protocols:
       - cherrystudio
 files:
   - "**/*"
-  - "!**/node_modules/@anthropic-ai/claude-agent-sdk{,-*}/**" # Retired SDK and on-demand Claude native binaries
-  - "!**/node_modules/@anthropic-ai/claude-agent-sdk/browser-sdk.js"
+  - "!**/node_modules/@anthropic-ai/claude-agent-sdk{,-*}/**"
+  - "!**/node_modules/@cherrystudio/{agent-behavior,agent-runtime,computer-use}{,-*}/**"
+  - "!**/node_modules/@earendil-works/{pi-*,chord}/**"
+  - "!out/pi-acp/**"
   - "!**/node_modules/@cursor/sdk/dist/{bundled,esm}/**" # The packaged main process loads the CommonJS entry.
-  - "!**/node_modules/@earendil-works/pi-coding-agent/dist/bundle/**" # Pi Durable imports the SDK from dist/index.js.
-  - "!**/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/assets/clankolas.png" # Terminal-only announcement.
-  - "!out/pi-acp/**" # The packaged app launches the bridge from extraResources.
   - "!**/node_modules/@google/genai/dist/{web/**,index.cjs,index.mjs}" # Both require and import use dist/node.
   # These OpenTelemetry packages resolve to build/src in Node, including ESM imports.
   - "!**/node_modules/@opentelemetry/{api,api-logs,core,instrumentation,resources,sdk-trace,sdk-trace-base,semantic-conventions}/build/{esm,esnext}/**"
@@ -103,7 +102,7 @@ files:
   - "!node_modules/sherpa-onnx-{darwin,linux,win}-*/**" # binaries are downloaded on first use; only the JS wrapper ships
   - "!**/*.{h,iobj,ipdb,tlog,recipe,vcxproj,vcxproj.filters,Makefile,*.Makefile}" # filter .node build files
   - "resources/**/*"
-  - "!resources/terminal/shellIntegration/**"
+  - "!resources/terminal/**"
   - "!resources/devtools/**" # dev-only extensions are loaded from source in development
 asarUnpack:
   - "**/node_modules/@node-datachannel/*/**"
@@ -121,17 +120,12 @@ asarUnpack:
   - "node_modules/@microsoft/mxc-sdk/**"
   - "node_modules/@koromix/koffi-*/**"
   - "node_modules/yaml/**"
-  - "node_modules/@silvia-odwyer/photon-node/**" # pi SDK WASM dep: photon_rs.js does fs.readFileSync(__dirname/photon_rs_bg.wasm)
   - "node_modules/@aiany/sqlite-vec-*/**" # sqlite-vec extension (.dylib/.so/.dll) is dlopen'd at runtime — must live on disk
   - "node_modules/@node-rs/xxhash-*/**" # native N-API binary must be unpacked for runtime loading
   - "node_modules/@firecrawl/anydoc-*/**" # native N-API binary must be unpacked for runtime loading
   - "node_modules/node-screenshots-*/**" # native N-API binary must be unpacked for runtime loading
   - "node_modules/node-mac-permissions/**" # native N-API binary must be unpacked for runtime loading
 extraResources:
-  - from: "resources/terminal/shellIntegration"
-    to: "terminal/shellIntegration"
-  - from: "out/pi-acp"
-    to: "pi-acp"
   - from: "packages/ui/licenses"
     to: "licenses/ui"
   - from: "src/main/ai/voice/localAdapters/NOTICE.txt"
