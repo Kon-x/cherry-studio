@@ -68,8 +68,8 @@ const OCR = 'pp-ocrv6-medium'
 /** What the registry reports as installable; the cards are rendered from it. */
 const LISTED_MODELS = {
   models: [
-    { id: EMBEDDING, capability: 'embedding' },
-    { id: OCR, capability: 'ocr' }
+    { id: EMBEDDING, task: 'embedding' },
+    { id: OCR, task: 'ocr' }
   ]
 }
 
@@ -100,6 +100,63 @@ describe('LocalModelsSection', () => {
     expect(screen.getAllByRole('link')).toHaveLength(3)
     expect(mockRequest.mock.calls.every(([route]) => route.startsWith('local_model.'))).toBe(true)
     expect(screen.queryByText('settings.voice.resources.system')).not.toBeInTheDocument()
+  })
+
+  it('keeps GGUF, OCR and speech models manageable in the current mixed-task catalog', async () => {
+    const user = userEvent.setup()
+    const gguf = 'qwen3.5-4b-q4_k_m'
+    const asr = 'funasr-nano-int8'
+    const tts = 'kokoro-multi-lang-v1.1'
+    mockRequest.mockImplementation(async (route) => {
+      if (route === 'local_model.list')
+        return {
+          models: [
+            {
+              id: gguf,
+              task: 'llm',
+              display: {
+                name: { 'en-US': 'Qwen3.5 4B', 'zh-CN': '通义千问 3.5 4B' },
+                repoLinks: ['https://huggingface.co/example/models', 'javascript:alert(1)']
+              }
+            },
+            { id: 'qwen3.5-4b-f16', task: 'llm', display: { name: 'Qwen3.5 4B F16' } },
+            { id: 'qwen3.5-4b-q8_0', task: 'llm' },
+            { id: OCR, task: 'ocr' },
+            { id: asr, task: 'asr' },
+            { id: tts, task: 'tts' }
+          ]
+        }
+      if (route === 'local_model.download') return { result: 'ready' }
+      return { supported: false }
+    })
+    MockUsePreferenceUtils.setPreferenceValue('feature.voice.recognition.model_id', 'local-voice::apple-system-asr')
+
+    render(<LocalModelsSection />)
+
+    await screen.findByText('Qwen3.5 4B')
+    expect(screen.getByText('Qwen3.5 4B F16')).toBeInTheDocument()
+    expect(screen.getByText('qwen3.5-4b-q8_0')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'https://huggingface.co/example/models' })).toHaveAttribute(
+      'href',
+      'https://huggingface.co/example/models'
+    )
+    expect(screen.queryByRole('link', { name: 'javascript:alert(1)' })).not.toBeInTheDocument()
+    const cards = screen.getAllByRole('listitem')
+    for (const [id, name] of [
+      [gguf, 'Qwen3.5 4B'],
+      [OCR, 'settings.dependencies.localModels.ocr.name'],
+      [asr, 'settings.voice.model.funasr'],
+      [tts, 'settings.voice.model.kokoro_tts']
+    ]) {
+      const card = cards.find((item) => within(item).queryByText(name))!
+      await user.click(within(card).getByRole('button', { name: 'settings.dependencies.localModels.download' }))
+      expect(mockRequest).toHaveBeenCalledWith('local_model.download', { id })
+      act(() => publishLocalModelStatus(id, { status: 'ready', percent: 100 }))
+      expect(within(card).getByText('settings.dependencies.localModels.status.ready')).toBeInTheDocument()
+    }
+    expect(MockUsePreferenceUtils.getPreferenceValue('feature.voice.recognition.model_id')).toBe(
+      'local-voice::apple-system-asr'
+    )
   })
 
   it('shows a supported acceleration switch and persists the user choice', async () => {
@@ -312,7 +369,7 @@ describe('LocalModelsSection', () => {
     const asr = 'funasr-nano-int8'
     MockUsePreferenceUtils.setPreferenceValue('feature.voice.recognition.model_id', 'local-voice::apple-system-asr')
     mockRequest.mockImplementation(async (route) => {
-      if (route === 'local_model.list') return { models: [{ id: asr, capability: 'asr' }] }
+      if (route === 'local_model.list') return { models: [{ id: asr, task: 'asr' }] }
       if (route === 'local_model.download') return { result: 'ready' }
       if (route === 'ai.voice.models.list') return { models: [] }
       return undefined
@@ -334,7 +391,7 @@ describe('LocalModelsSection', () => {
   it('hides unsupported model downloads while retaining the supported ASR card', async () => {
     mockRequest.mockImplementation(async (route) => {
       if (route === 'local_model.list')
-        return { models: [...LISTED_MODELS.models, { id: 'funasr-nano-int8', capability: 'asr' }] }
+        return { models: [...LISTED_MODELS.models, { id: 'funasr-nano-int8', task: 'asr' }] }
       if (route === 'ai.voice.models.list') return { models: [] }
       return undefined
     })
