@@ -8,7 +8,7 @@
  * selection, or that selection alone when there is no binding — see
  * `resolveKnowledgeBaseScope`) flows in via
  * `RequestContext.knowledgeBaseIds` and scopes which bases are reachable.
- * The plugin supplies the approval default. A newly created base still needs
+ * Every action mutates knowledge data and requires approval. A newly created base still needs
  * to be selected or bound before ordinary chat can use it.
  */
 
@@ -37,6 +37,7 @@ const kbManageTool = tool({
   description: KNOWLEDGE_MANAGE_DESCRIPTION,
   inputSchema: kbManageInputSchema,
   outputSchema: knowledgeManageResultSchema,
+  needsApproval: true,
   execute: async (input, options) => {
     const { request } = getToolCallContext(options)
     return manageKnowledge(input, request.knowledgeBaseIds ?? [])
