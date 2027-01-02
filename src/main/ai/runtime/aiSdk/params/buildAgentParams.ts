@@ -78,7 +78,7 @@ import {
   mergeCustomProviderParameters,
   resolveServiceTierWireValue
 } from '../../../utils/options'
-import { getCustomParameters } from '../../../utils/reasoning'
+import { getAssistantCustomParameters, getCustomParameters } from '../../../utils/reasoning'
 import { normalizeRequestedSelection, resolveReasoningInvocation } from '../../../utils/reasoningSerializers'
 import { createToolCallLimitStopCondition } from '../loop/toolLoopTermination'
 import type { AgentLoopHooks, AgentOptions } from '../loop/types'
@@ -259,7 +259,10 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
   const invocationModel = reasoningProfile.support
     ? { ...model, reasoning: projectRuntimeReasoning(reasoningProfile.support, reasoningProfile.wire) }
     : model
-  const customParameters = extractAiSdkStandardParams(getCustomParameters(model))
+  const customParameters = extractAiSdkStandardParams({
+    ...getAssistantCustomParameters(assistant),
+    ...getCustomParameters(model)
+  })
   const isDeepSeek = runtimeProviderId === 'deepseek' || matchesPreset(provider, 'deepseek')
   if (isDeepSeek) {
     // Raw body passthrough and Responses effort forwarding would otherwise ship blank or whitespace-padded values.

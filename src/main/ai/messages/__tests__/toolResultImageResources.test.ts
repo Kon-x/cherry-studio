@@ -1,32 +1,23 @@
-import { describe, expect, it, vi } from 'vitest'
+import { MockApplicationUtils } from '@test-mocks/main/application'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   findById: vi.fn(),
   readFile: vi.fn(),
-  getDeferredToolOutput: vi.fn(() => ({ found: false as const })),
-  resolveMessageId: vi.fn(() => undefined),
-  getSessionToolOutput: vi.fn()
+  getDeferredToolOutput: vi.fn<(...args: unknown[]) => { found: true; output: unknown } | { found: false }>(() => ({
+    found: false
+  }))
 }))
 
-vi.mock('@application', () => ({
-  application: {
-    get: (name: string) => {
-      if (name === 'AiStreamManager') return { getDeferredToolOutput: mocks.getDeferredToolOutput }
-      if (name === 'FileManager') return { read: mocks.readFile }
-      return {}
-    }
-  }
-}))
+vi.mock('@application', async () => {
+  const { mockApplicationFactory } = await import('@test-mocks/main/application')
+  return mockApplicationFactory({
+    FileManager: { read: mocks.readFile }
+  })
+})
 
 vi.mock('@data/services/FileEntryService', () => ({
   fileEntryService: { findById: mocks.findById }
-}))
-
-vi.mock('@data/services/AgentSessionMessageService', () => ({
-  agentSessionMessageService: {
-    resolveToolResultMessageId: mocks.resolveMessageId,
-    getSessionToolOutput: mocks.getSessionToolOutput
-  }
 }))
 
 import {
@@ -36,6 +27,10 @@ import {
 } from '../toolResultImageResources'
 
 const ref = { topicId: 'topic:1', messageId: 'message/1', toolCallId: 'call 1' }
+beforeEach(() => {
+  MockApplicationUtils.setService('AiStreamManager', { getDeferredToolOutput: mocks.getDeferredToolOutput })
+})
+afterEach(() => MockApplicationUtils.resetServices())
 
 describe('tool result image resource projection', () => {
   it('replaces inline images and image_ref blocks with resource links while keeping sibling resources', () => {
@@ -90,8 +85,8 @@ describe('tool result image resource projection', () => {
   })
 
   it('reads image_ref bytes through FileManager only for internal auto-cleanup entries', async () => {
-    const agentRef = { topicId: 'agent-session:s1', messageId: 'msg-1', toolCallId: 'call-1' }
-    mocks.getSessionToolOutput.mockReturnValue({
+    const imageRef = { ...ref }
+    mocks.getDeferredToolOutput.mockReturnValue({
       found: true,
       output: {
         content: [{ type: 'image_ref', fileEntryId: 'fe-1', mimeType: 'image/webp', bytes: 3 }]
@@ -100,14 +95,14 @@ describe('tool result image resource projection', () => {
     mocks.findById.mockReturnValue({ id: 'fe-1', origin: 'internal', cleanupPolicy: 'delete_when_unreferenced' })
     mocks.readFile.mockResolvedValue({ content: new Uint8Array([1, 2, 3]), mime: 'image/webp' })
 
-    await expect(readToolResultImage(agentRef, 0)).resolves.toEqual({
+    await expect(readToolResultImage(imageRef, 0)).resolves.toEqual({
       data: Buffer.from([1, 2, 3]),
       mimeType: 'image/webp'
     })
 
     // Non-internal entries fail closed
     mocks.findById.mockReturnValue({ id: 'fe-1', origin: 'user', cleanupPolicy: 'keep' })
-    await expect(readToolResultImage(agentRef, 0)).resolves.toBeUndefined()
+    await expect(readToolResultImage(imageRef, 0)).resolves.toBeUndefined()
   })
 
   it('ignores media-shaped payloads inside structuredContent during projection and reads (Finding #6)', async () => {
@@ -127,7 +122,7 @@ describe('tool result image resource projection', () => {
       structuredContent: output.structuredContent
     })
 
-    mocks.getSessionToolOutput.mockReturnValue({ found: true, output })
-    await expect(readToolResultImage({ ...ref, topicId: 'agent-session:s1' }, 1)).resolves.toBeUndefined()
+    mocks.getDeferredToolOutput.mockReturnValue({ found: true, output })
+    await expect(readToolResultImage(ref, 1)).resolves.toBeUndefined()
   })
 })

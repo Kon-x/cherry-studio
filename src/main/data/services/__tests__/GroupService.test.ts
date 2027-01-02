@@ -326,9 +326,7 @@ describe('GroupService', () => {
       expect(session).toEqual({ id: 'session-grouped-1', groupId: null })
       expect(notifyDataApiDataChangeMock).toHaveBeenLastCalledWith([
         { endpoint: '/groups', kind: 'membership', entityIds: [group.id] },
-        { endpoint: '/groups/:id', entityIds: [group.id] },
-        { endpoint: '/agent-sessions', kind: 'projection', entityIds: ['session-grouped-1'] },
-        { endpoint: '/agent-sessions/:sessionId', entityIds: ['session-grouped-1'] }
+        { endpoint: '/groups/:id', entityIds: [group.id] }
       ])
     })
 

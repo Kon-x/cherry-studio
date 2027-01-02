@@ -48,9 +48,16 @@ import type { ServiceTierSelection, UniqueModelId } from '@shared/data/types/mod
 import type { ReasoningEffortOption } from '@shared/types/aiSdk'
 import type { SerializedError } from '@shared/types/error'
 import { KeyedMutex } from '@shared/utils/async'
+import { extractProviderRequestStatus } from '@shared/utils/errorCategory'
 
 import type { AiRequestOptions, AsInProcess } from '../AiService'
-import { applyTurnOutputAttributes } from '../observability'
+import {
+  applyTurnOutputAttributes,
+  beginProviderExchangeAttempt,
+  finishProviderExchangeAttempt,
+  parkProviderExchangeAttempt,
+  withProviderExchangeAttempt
+} from '../observability'
 import type { AiStreamRequest, ApprovalRequestedEvent, CallOverrides, ContextOwner } from '../types'
 import { AiStreamAdmissionError, type LiveExecutionChangeAdmission, type LiveExecutionChangeIntent } from './admission'
 import { buildCompactReplay, mergeDeltaPayload, splitDeltaPayload } from './buildCompactReplay'
@@ -64,7 +71,7 @@ import { MessageRuntimeTimingCollector } from './MessageRuntimeTimingCollector'
 import { pipeStreamLoop } from './pipeStreamLoop'
 import { projectStreamChunkPayloadForRenderer, projectStreamMessageForRenderer } from './rendererPayload'
 import { TopicMessageProjection } from './TopicMessageProjection'
-import type { AiStreamSource } from './types'
+import type { AiStreamSource, CompactionAnchor } from './types'
 import type {
   ActiveStream,
   AiStreamManagerConfig,
@@ -177,6 +184,7 @@ export interface SendModelSpec {
   seedFromEmpty?: boolean
   rootSpan?: Span
   abortController?: AbortController
+  compactionAnchors?: readonly CompactionAnchor[]
 }
 
 type LiveExecutionChange =
@@ -279,11 +287,15 @@ function toActiveExecution(exec: StreamExecution): ActiveExecution {
 }
 
 function errorFromStreamChunk(errorText: string): SerializedError {
+  // The AI SDK `error` chunk carries only `error.message`; recover an explicit HTTP status marker
+  // from that text so a provider's 400 is not relabeled as a stream interruption (#25617).
+  const statusCode = extractProviderRequestStatus(errorText)
   return {
     name: 'StreamError',
     message: getSafeProviderErrorMessage({ message: errorText }),
     stack: null,
-    streamStage: 'response-stream'
+    streamStage: 'response-stream',
+    ...(statusCode !== undefined ? { statusCode } : {})
   }
 }
 
@@ -338,15 +350,18 @@ function withCompactionAnchors(message: CherryUIMessage, exec: StreamExecution):
 }
 
 function ensureTerminalFinalMessage(exec: StreamExecution): CherryUIMessage {
-  if (exec.finalMessage) return withCompactionAnchors(exec.finalMessage, exec)
-
-  const finalMessage = {
+  const finalMessage: CherryUIMessage = exec.finalMessage ?? {
     id: exec.anchorMessageId ?? randomUUID(),
     role: 'assistant',
     parts: []
-  } as CherryUIMessage
-  exec.finalMessage = finalMessage
-  return finalMessage
+  }
+  exec.finalMessage = withCompactionAnchors(finalMessage, exec)
+  return exec.finalMessage
+}
+
+function projectInitialAnchors(projection: TopicMessageProjection, exec: StreamExecution) {
+  if (exec.compactionAnchors?.length)
+    projection.accumulate(exec.modelId, exec.attemptId, ensureTerminalFinalMessage(exec))
 }
 
 function toolNameFromApprovalChunk(chunk: UIMessageChunk): string | undefined {
@@ -913,7 +928,9 @@ export class AiStreamManager extends BaseService {
         model.runtimeTimingSeed,
         model.seedFromEmpty,
         model.rootSpan,
-        model.abortController
+        model.abortController,
+        model.compactionAnchors,
+        Boolean(input.resumeApproval)
       )
       // Replacing an existing key preserves its insertion position; appending a new key places the
       // new model last. Both cases keep the visual multi-model order stable.
@@ -922,7 +939,11 @@ export class AiStreamManager extends BaseService {
       if (previous && failures?.delete(previous.attemptId) && failures.size === 0) {
         this.failedCompletionAttempts.delete(input.topicId)
       }
-      this.projections.get(input.topicId)?.begin([toActiveExecution(nextExecution)], false)
+      const projection = this.projections.get(input.topicId)
+      if (projection) {
+        projection.begin([toActiveExecution(nextExecution)], false)
+        projectInitialAnchors(projection, nextExecution)
+      }
       existing.isMultiModel = existing.executions.size > 1
       existing.status = hasLiveSibling ? 'streaming' : 'pending'
       existing.lifecycle.onActiveExecutionsChanged(existing)
@@ -978,7 +999,15 @@ export class AiStreamManager extends BaseService {
     const isMultiModel = input.models.length > 1
     const executions = new Map<ExecutionId, StreamExecution>()
 
-    for (const { modelId, request, runtimeTimingSeed, seedFromEmpty, rootSpan, abortController } of input.models) {
+    for (const {
+      modelId,
+      request,
+      runtimeTimingSeed,
+      seedFromEmpty,
+      rootSpan,
+      abortController,
+      compactionAnchors
+    } of input.models) {
       const exec = this.createAndLaunchExecution(
         input.topicId,
         modelId,
@@ -987,7 +1016,9 @@ export class AiStreamManager extends BaseService {
         runtimeTimingSeed,
         seedFromEmpty,
         rootSpan,
-        abortController
+        abortController,
+        compactionAnchors,
+        Boolean(input.resumeApproval)
       )
       executions.set(modelId, exec)
     }
@@ -1010,6 +1041,7 @@ export class AiStreamManager extends BaseService {
     if (stream.lifecycle !== promptStreamLifecycle) {
       const projection = this.topicProjection(input.topicId)
       projection.begin([...executions.values()].map(toActiveExecution), true)
+      for (const exec of executions.values()) projectInitialAnchors(projection, exec)
       stream.listeners.set(projection.id, projection)
     }
     // Chat broadcasts to SharedCache so `useChatWithHistory.resumeActiveStream` can attach; prompt is silent.
@@ -1350,9 +1382,25 @@ export class AiStreamManager extends BaseService {
   // ── Public: abort ─────────────────────────────────────────────────
 
   /** Abort all executions in a topic. */
-  abortAndClearTopic(topicId: string, clearMessages: () => void): void {
-    this.abort(topicId, 'user-stop')
-    clearMessages()
+  async abortAndClearTopic<T>(topicId: string, clearMessages: () => T | Promise<T>): Promise<T> {
+    return this.withDispatchLock(topicId, async () => {
+      this.dropPendingSteers(topicId, 'aborted')
+      this.suppressedChatContinuationTopicIds.delete(topicId)
+
+      const stream = this.activeStreams.get(topicId)
+      const loopPromises = stream ? [...stream.executions.values()].map((execution) => execution.loopPromise) : []
+
+      this.abort(topicId, 'topic-cleared')
+      await Promise.allSettled(loopPromises)
+
+      // Drop any steer queued while the aborted stream was settling.
+      this.dropPendingSteers(topicId, 'aborted')
+      this.suppressedChatContinuationTopicIds.delete(topicId)
+
+      const result = await clearMessages()
+      this.evictStream(topicId)
+      return result
+    })
   }
 
   abort(topicId: string, reason: string): void {
@@ -1538,6 +1586,7 @@ export class AiStreamManager extends BaseService {
     if (!exec || (expectedExecution && exec !== expectedExecution) || exec.status !== 'streaming') return
 
     exec.status = 'done'
+    if (exec.pendingApprovalToolCallIds?.size) parkProviderExchangeAttempt(exec.providerExchangeAttempt)
     exec.runtimeTiming.closeOpenToolSpans()
     if ((exec.pendingApprovalToolCallIds?.size ?? 0) === 0) {
       exec.runtimeTiming.closeOpenSpans()
@@ -1656,6 +1705,12 @@ export class AiStreamManager extends BaseService {
     const exec = stream.executions.get(modelId)
     if (!exec || (expectedExecution && exec !== expectedExecution)) return
 
+    if (exec.providerExchangeAttempt) {
+      finishProviderExchangeAttempt(exec.providerExchangeAttempt, true)
+      if (exec.providerExchangeAttempt.state === 'failed') {
+        error = { ...error, traceAttemptId: exec.providerExchangeAttempt.reference }
+      }
+    }
     exec.status = 'error'
     exec.error = error
     endRootSpan(exec, 'error', error)
@@ -2060,7 +2115,9 @@ export class AiStreamManager extends BaseService {
     runtimeTimingSeed?: MessageRuntimeTiming,
     seedFromEmpty?: boolean,
     rootSpan?: Span,
-    abortController?: AbortController
+    abortController?: AbortController,
+    compactionAnchors?: readonly CompactionAnchor[],
+    resumeApproval = false
   ): StreamExecution {
     // `loopPromise` is overwritten right after launch; initialise to a resolved sentinel
     // so the `exec` object reference is stable inside the arrow function below.
@@ -2068,6 +2125,7 @@ export class AiStreamManager extends BaseService {
       modelId,
       attemptId: ++this.nextExecutionAttemptSequence,
       anchorMessageId: request.messageId,
+      compactionAnchors: compactionAnchors?.map((anchor) => ({ ...anchor, insertIndex: 0 })),
       seedFromEmpty,
       abortController: abortController ?? new AbortController(),
       status: 'streaming',
@@ -2089,12 +2147,23 @@ export class AiStreamManager extends BaseService {
       : () => this.runExecutionLoop(topicId, modelId, request, exec)
 
     const activity = application.get('RuntimeActivityService').begin(`ai:stream:${topicId}:${modelId}`)
-    exec.loopPromise = launchLoop()
+    if (request.messageId && !request.utilityTask) {
+      exec.providerExchangeAttempt = beginProviderExchangeAttempt(
+        topicId,
+        request.messageId,
+        exec.attemptId,
+        resumeApproval
+      )
+    }
+    exec.loopPromise = withProviderExchangeAttempt(exec.providerExchangeAttempt, launchLoop)
       .catch((err) => {
         // Defensive funnel for sync throws (e.g. `streamText` rejects before returning a stream).
         return this.onExecutionError(topicId, modelId, serializeError(err), exec, err)
       })
-      .finally(() => activity.dispose())
+      .finally(() => {
+        finishProviderExchangeAttempt(exec.providerExchangeAttempt, false)
+        activity.dispose()
+      })
 
     return exec
   }
@@ -2251,6 +2320,7 @@ export class AiStreamManager extends BaseService {
         result.streamErrorText !== undefined &&
         !signal.aborted &&
         !hasHttpMetadata(fromThrow) &&
+        fromThrow.errorSource !== 'local' &&
         !fromThrow.providerErrorCategory &&
         !fromThrow.i18nKey
           ? errorFromStreamChunk(result.streamErrorText)
@@ -2303,8 +2373,8 @@ export class AiStreamManager extends BaseService {
       timings: { ...exec.timings },
       runtimeTiming: exec.runtimeTiming.snapshot()
     }
-    await this.dispatchToListeners(stream, exec, result)
-    this.emitUnsuccessfulExecution(stream, exec, result)
+    const effectiveResult = await this.dispatchToListeners(stream, exec, result)
+    this.emitUnsuccessfulExecution(stream, exec, effectiveResult)
   }
 
   private async broadcastExecutionPaused(
@@ -2325,8 +2395,8 @@ export class AiStreamManager extends BaseService {
       timings: { ...exec.timings },
       runtimeTiming: exec.runtimeTiming.snapshot()
     }
-    await this.dispatchToListeners(stream, exec, result)
-    this.emitUnsuccessfulExecution(stream, exec, result)
+    const effectiveResult = await this.dispatchToListeners(stream, exec, result)
+    this.emitUnsuccessfulExecution(stream, exec, effectiveResult)
   }
 
   private emitUnsuccessfulExecution(
@@ -2341,7 +2411,7 @@ export class AiStreamManager extends BaseService {
     const status =
       failure || result.status === 'error'
         ? 'failed'
-        : reason === 'user-requested' || reason === 'remote-cancel'
+        : reason === 'user-requested' || reason === 'remote-cancel' || reason === 'topic-cleared'
           ? 'cancelled'
           : 'interrupted'
     const timing = exec.runtimeTiming.snapshot()
@@ -2382,7 +2452,7 @@ export class AiStreamManager extends BaseService {
     exec: StreamExecution,
     result: StreamDoneResult | StreamPausedResult | StreamErrorResult,
     originalError?: unknown
-  ): Promise<void> {
+  ): Promise<StreamDoneResult | StreamPausedResult | StreamErrorResult> {
     const dead: string[] = []
     const listeners = [...stream.listeners]
     const orderedListeners = [
@@ -2391,6 +2461,7 @@ export class AiStreamManager extends BaseService {
       ...listeners.filter(([, listener]) => listener.terminalPhase === 'cleanup')
     ]
     let suppressNotification = false
+    let activeResult: StreamDoneResult | StreamPausedResult | StreamErrorResult = result
 
     for (const [id, listener] of orderedListeners) {
       if (!listener.isAlive()) {
@@ -2407,13 +2478,37 @@ export class AiStreamManager extends BaseService {
       }
       try {
         const dispatch =
-          result.status === 'success'
-            ? listener.onDone(result)
-            : result.status === 'paused'
-              ? listener.onPaused(result)
-              : listener.onError(result, stream.lifecycle === promptStreamLifecycle ? originalError : undefined)
-        exec.finalMessage = result.finalMessage
+          activeResult.status === 'success'
+            ? listener.onDone(activeResult)
+            : activeResult.status === 'paused'
+              ? listener.onPaused(activeResult)
+              : listener.onError(activeResult, stream.lifecycle === promptStreamLifecycle ? originalError : undefined)
+        exec.finalMessage = activeResult.finalMessage
         await dispatch
+        if (tracksPersistence && activeResult.status === 'success' && activeResult.downgradedError) {
+          const { error, failure } = activeResult.downgradedError
+          exec.status = 'error'
+          exec.error = error
+          this.markCompletionFailed(stream.topicId, exec.attemptId)
+          stream.completionFailed = true
+          stream.status = this.computeTopicStatus(stream)
+          const downgradedIsTopicDone = !isLiveStatus(stream.status)
+          activeResult = {
+            status: 'error',
+            error,
+            failure,
+            finalMessage: activeResult.finalMessage,
+            persistence: activeResult.persistence,
+            userMessageId: activeResult.userMessageId,
+            modelId: activeResult.modelId,
+            attemptId: activeResult.attemptId,
+            ...(downgradedIsTopicDone ? { topicAttemptWatermark: this.getTopicAttemptWatermark(stream) } : {}),
+            anchorMessageId: activeResult.anchorMessageId,
+            isTopicDone: downgradedIsTopicDone,
+            timings: activeResult.timings,
+            runtimeTiming: activeResult.runtimeTiming
+          }
+        }
       } catch (err) {
         if (listener.terminalPhase === 'persistence' && err instanceof TerminalPersistenceError) {
           this.markCompletionFailed(stream.topicId, exec.attemptId)
@@ -2421,10 +2516,10 @@ export class AiStreamManager extends BaseService {
           suppressNotification = true
           continue
         }
-        logger.warn('Listener threw', { topicId: stream.topicId, listenerId: id, status: result.status, err })
+        logger.warn('Listener threw', { topicId: stream.topicId, listenerId: id, status: activeResult.status, err })
       } finally {
-        exec.finalMessage = result.finalMessage
-        exec.persistence = result.persistence
+        exec.finalMessage = activeResult.finalMessage
+        exec.persistence = activeResult.persistence
         if (tracksPersistence) {
           const remaining = (this.terminalPersistenceCounts.get(stream.topicId) ?? 1) - 1
           if (remaining === 0) this.terminalPersistenceCounts.delete(stream.topicId)
@@ -2440,6 +2535,7 @@ export class AiStreamManager extends BaseService {
       exec.deferredOutputs?.clear()
     }
     for (const id of dead) stream.listeners.delete(id)
+    return activeResult
   }
 
   /**

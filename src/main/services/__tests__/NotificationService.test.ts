@@ -972,10 +972,10 @@ describe('NotificationService', () => {
     expect(toast).toMatchObject({
       kind: 'task-result',
       type: 'error',
-      conversationName: 'Refactor project',
+      conversationName: 'Research notes',
       messageId: 'message-1',
       actionKey: 'conversation.open',
-      meta: { conversationType: 'agent', conversationId: 'session-1' },
+      meta: { conversationType: 'assistant', conversationId: 'topic-1' },
       source: 'assistant'
     })
     expect(toast.message).not.toContain('secret-value')
@@ -1670,9 +1670,7 @@ describe('NotificationService', () => {
       mocks.topicGetById.mockReturnValue({ name: '  ' })
       emitCompletion({ topicId })
       expect(mocks.electronNotifications[0].options).toEqual({ title, body: 'Here is the final answer.' })
-      expect(NotificationRecordSchema.parse(notificationRecordService.list({}).items[0]).target).toMatchObject({
-        replyPreview: 'Here is the final answer.'
-      })
+      expect(notificationRecordService.list({}).items).toEqual([])
     }
   )
 

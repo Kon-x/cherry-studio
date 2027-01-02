@@ -562,7 +562,7 @@ describe('ProtocolService', () => {
 
       handler({}, ['/path/to/electron', '.'])
 
-      expect(mainWindowServiceMock.showMainWindowOnRelaunch).toHaveBeenCalledTimes(1)
+      expect(mainWindowServiceMock.showMainWindow).toHaveBeenCalledTimes(1)
       expect(ipcApiServiceMock.broadcast).not.toHaveBeenCalled()
     })
   })

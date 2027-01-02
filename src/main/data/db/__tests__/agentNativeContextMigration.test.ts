@@ -177,15 +177,24 @@ describe('native context migrate-forward', () => {
     expect(dbh.sqlite.prepare('SELECT count(*) AS n FROM agent_session_context').get()).toEqual({ n: 0 })
     expect(dbh.sqlite.prepare('SELECT * FROM agent_session WHERE id = ?').get(sessionId)).toMatchObject({
       ...session,
-      task_id: previousTaskId,
-      is_task_reuse_target: 1
+      task_id: null
     })
+    // The shipped task migration moves session bindings into agent_task_conversation.
     expect(
-      dbh.sqlite.prepare('SELECT task_id, is_task_reuse_target FROM agent_session WHERE id = ?').get('history-session')
-    ).toEqual({ task_id: 'history-task', is_task_reuse_target: 0 })
+      dbh.sqlite
+        .prepare('SELECT task_id, is_bound, has_delivered FROM agent_task_conversation WHERE session_id = ?')
+        .get(sessionId)
+    ).toEqual({ task_id: previousTaskId, is_bound: 1, has_delivered: 0 })
     expect(
-      dbh.sqlite.prepare('SELECT task_id, is_task_reuse_target FROM agent_session WHERE id = ?').get('ordinary-session')
-    ).toEqual({ task_id: null, is_task_reuse_target: 0 })
+      dbh.sqlite
+        .prepare('SELECT task_id, is_bound, has_delivered FROM agent_task_conversation WHERE session_id = ?')
+        .get('history-session')
+    ).toEqual({ task_id: 'history-task', is_bound: 0, has_delivered: 1 })
+    expect(
+      dbh.sqlite
+        .prepare('SELECT count(*) AS n FROM agent_task_conversation WHERE session_id = ?')
+        .get('ordinary-session')
+    ).toEqual({ n: 0 })
     expect(dbh.db.select().from(jobScheduleTable).all()).toEqual(schedules)
     expect(dbh.db.select().from(jobTable).all()).toEqual(jobs)
     expect(dbh.db.select().from(miniAppTable).all()).toEqual(miniApps)

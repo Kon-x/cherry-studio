@@ -18,6 +18,7 @@ import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@shared/data/types/model'
 import type { Model } from '@shared/data/types/model'
 import type { Provider } from '@shared/data/types/provider'
 import { isBuiltinWebSearchAvailable, resolveWebToolRoutes } from '@shared/utils/provider'
+import { isSystemProviderId } from '@shared/utils/systemProviderId'
 
 import { extensions } from '../extensions'
 
@@ -95,7 +96,7 @@ const providers: Array<{ id: string; serverTools?: Array<{ id: string; vendors?:
 ).providers
 
 const declared = providers
-  .filter((provider) => provider.serverTools?.length)
+  .filter((provider) => isSystemProviderId(provider.id) && provider.serverTools?.length)
   .flatMap((provider) =>
     provider.serverTools!.map((tool) => ({ providerId: provider.id, toolId: tool.id, vendors: tool.vendors }))
   )

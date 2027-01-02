@@ -125,6 +125,8 @@ import type { Readable, Writable } from 'node:stream'
 import { finished } from 'node:stream/promises'
 import { pathToFileURL } from 'node:url'
 
+import * as z from 'zod'
+
 import { application } from '@application'
 import { notifyDataApiDataChange } from '@data/dataApiDataChange'
 import { fileEntryService } from '@data/services/FileEntryService'
@@ -133,11 +135,19 @@ import { loggerService } from '@logger'
 import { BaseService, DependsOn, type Disposable, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
 import { logFailure } from '@main/core/logger/logFailure'
 import { getPathStatus, stat as fsStat } from '@main/utils/file'
-import type { ContentHash, DanglingState, FileEntry, FileEntryId } from '@shared/data/types/file'
+import {
+  type ContentHash,
+  type DanglingState,
+  type FileEntry,
+  type FileEntryId,
+  CleanupPolicySchema,
+  FileEntryIdSchema
+} from '@shared/data/types/file'
 import { fileErrorCodes } from '@shared/ipc/errors/file'
 import { IpcError } from '@shared/ipc/errors/IpcError'
-import type { CreateInternalEntryInput } from '@shared/ipc/schemas/file'
+import { type CreateInternalEntryInput, createInternalEntryInputSchema } from '@shared/ipc/schemas/file'
 import type { FileEditRead } from '@shared/ipc/schemas/fileEdit'
+import { IpcChannel } from '@shared/IpcChannel'
 import type {
   AbsoluteFilePath,
   BatchCreateResult,
@@ -264,6 +274,13 @@ function sweepConsumedItsWindow(report: FileSweepReport): boolean {
 
 // Main consumes the schema-derived transport type so validation and the
 // implementation cannot drift into accepting renderer-supplied metadata.
+export const EnsureExternalEntryIpcSchema = z.strictObject({
+  externalPath: AbsoluteFilePathSchema,
+  cleanupPolicy: CleanupPolicySchema
+})
+
+export const GetPhysicalPathIpcSchema = z.strictObject({ id: FileEntryIdSchema })
+
 export type CreateInternalEntryParams = CreateInternalEntryInput
 export type EnsureExternalEntryParams = EnsureExternalEntryIpcParams
 
@@ -759,6 +776,7 @@ export class FileManager extends BaseService implements IFileManager {
   private fileSweepInFlight = false
 
   protected override async onInit(): Promise<void> {
+    this.registerIpcHandlers()
     await this.intakes.load()
     const generation = ensureContentMetadataGeneration()
     if (generation.applied) {
@@ -900,6 +918,20 @@ export class FileManager extends BaseService implements IFileManager {
     )
     this.activeWriteStreams.clear()
     this.temporaryReferences.clear()
+  }
+
+  private registerIpcHandlers(): void {
+    // Retained preload calls need runtime validation before reaching the entry service.
+    this.ipcHandle(IpcChannel.File_CreateInternalEntry, async (_e, params: unknown) =>
+      this.createInternalEntry(createInternalEntryInputSchema.parse(params))
+    )
+    this.ipcHandle(IpcChannel.File_EnsureExternalEntry, async (_e, params: unknown) =>
+      this.ensureExternalEntry(EnsureExternalEntryIpcSchema.parse(params))
+    )
+    this.ipcHandle(IpcChannel.File_GetPhysicalPath, async (_e, params: unknown) =>
+      this.getPhysicalPath(GetPhysicalPathIpcSchema.parse(params).id)
+    )
+    this.ipcHandle(IpcChannel.File_RunSweep, async () => this.runSweep())
   }
 
   inspectOrphanFiles(options?: FileSweepOptions): Promise<FileSweepReport> {

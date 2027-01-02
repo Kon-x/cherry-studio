@@ -76,7 +76,7 @@ export const messageHandlers: HandlersFor<MessageSchemas> = {
     DELETE: async ({ params }) => {
       const streamManager = application.getExisting('AiStreamManager')
       if (streamManager) {
-        streamManager.abortAndClearTopic(params.topicId, () => {})
+        return streamManager.abortAndClearTopic(params.topicId, () => messageService.clearTopicMessages(params.topicId))
       }
       return messageService.clearTopicMessages(params.topicId)
     }

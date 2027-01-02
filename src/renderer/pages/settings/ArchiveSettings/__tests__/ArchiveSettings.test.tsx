@@ -223,7 +223,7 @@ describe('ArchiveSettings', () => {
 
     const retention = screen.getByRole('group', { name: 'Auto-cleanup interval' })
     await user.click(within(retention).getByRole('button', { name: '30 days' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Forever' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('option', { name: 'Forever' }))
 
     expect(MockUsePreferenceUtils.getPreferenceValue('data.trash.retention_days')).toBe(0)
     expect(screen.getByText('Deleted topic')).toBeInTheDocument()

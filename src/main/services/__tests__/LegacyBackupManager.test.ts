@@ -60,10 +60,9 @@ const {
   mockJobHold,
   mockAiStreamManager,
   mockAiStreamHold,
-  mockArtifactBackfill,
-  mockArtifactBackfillHold,
+  mockMcpTaskService,
+  mockMcpTaskHold,
   mockAgentSessionRuntime,
-  mockAgentSessionDelivery,
   mockWindowManager,
   mockRelaunch,
   mockHashDbFile,
@@ -82,9 +81,8 @@ const {
   const mockChannelHold = { dispose: vi.fn() }
   const mockJobHold = { dispose: vi.fn() }
   const mockAiStreamHold = { dispose: vi.fn() }
-  const mockArtifactBackfillHold = { dispose: vi.fn() }
+  const mockMcpTaskHold = { dispose: vi.fn() }
   const mockAgentSessionHold = { dispose: vi.fn() }
-  const mockAgentSessionDeliveryHold = { dispose: vi.fn() }
   const mockZipExtract = vi.fn()
   const mockZipClose = vi.fn()
   const mockZipEntries = vi.fn(async () => ({}))
@@ -112,20 +110,15 @@ const {
       hasLiveStreams: vi.fn(() => false)
     },
     mockAiStreamHold,
-    mockArtifactBackfill: {
-      pause: vi.fn(() => mockArtifactBackfillHold),
+    mockMcpTaskService: {
+      pause: vi.fn(() => mockMcpTaskHold),
       drainInFlight: vi.fn(async () => ({ settled: true }))
     },
-    mockArtifactBackfillHold,
+    mockMcpTaskHold,
     mockAgentSessionRuntime: {
       pause: vi.fn(() => mockAgentSessionHold),
       drainInFlight: vi.fn(async (): Promise<{ stragglerIds: string[] }> => ({ stragglerIds: [] })),
       hasBusySessions: vi.fn(() => false)
-    },
-    mockAgentSessionDelivery: {
-      pause: vi.fn(() => mockAgentSessionDeliveryHold),
-      drainInFlight: vi.fn(async (): Promise<{ stragglerIds: string[] }> => ({ stragglerIds: [] })),
-      listActiveWork: vi.fn(() => [])
     },
     mockWindowManager: { broadcastToType: vi.fn(), getWindowsByType: vi.fn(() => []) },
     mockRelaunch: vi.fn(),
@@ -224,6 +217,9 @@ vi.mock('fs-extra', () => ({
     createReadStream: vi.fn(),
     lstatSync: vi.fn(),
     readdirSync: vi.fn(),
+    open: vi.fn(async () => 42),
+    fsync: vi.fn(async () => undefined),
+    close: vi.fn(async () => undefined),
     openSync: vi.fn(),
     fsyncSync: vi.fn(),
     closeSync: vi.fn(),
@@ -253,6 +249,9 @@ vi.mock('fs-extra', () => ({
   createReadStream: vi.fn(),
   lstatSync: vi.fn(),
   readdirSync: vi.fn(),
+  open: vi.fn(async () => 42),
+  fsync: vi.fn(async () => undefined),
+  close: vi.fn(async () => undefined),
   openSync: vi.fn(),
   fsyncSync: vi.fn(),
   closeSync: vi.fn(),
@@ -285,15 +284,15 @@ vi.mock('@application', () => ({
       if (name === 'JobManager') {
         return mockJobManager
       }
-      if (name === 'ArtifactBackfillService') return mockArtifactBackfill
+      if (name === 'McpTaskService') return mockMcpTaskService
       if (name === 'AiStreamManager') {
         return mockAiStreamManager
       }
       if (name === 'AgentSessionRuntimeService') {
         return mockAgentSessionRuntime
       }
-      if (name === 'AgentSessionDeliveryService') {
-        return mockAgentSessionDelivery
+      if (name === 'McpEventSubscriptionService') {
+        return { pause: vi.fn(() => ({ dispose: vi.fn() })), drainInFlight: vi.fn(async () => ({ settled: true })) }
       }
       throw new Error(`[MockApplication] Unknown service: ${name}`)
     }),
@@ -797,9 +796,9 @@ describe('BackupManager direct v2 data compatibility', () => {
     expect(progress.every((value, index) => index === 0 || value >= progress[index - 1])).toBe(true)
   })
 
-  it('leaves restore unstaged if artifact backfill can still write to the live database', async () => {
+  it('leaves restore unstaged if MCP tasks can still write to the live database', async () => {
     arrangeDirectRestore()
-    mockArtifactBackfill.drainInFlight.mockResolvedValueOnce({ settled: false })
+    mockMcpTaskService.drainInFlight.mockResolvedValueOnce({ settled: false })
 
     await expect((backupManager as any).restoreDirect('/extract')).rejects.toThrow(
       'Background data writes did not quiesce'
@@ -807,11 +806,11 @@ describe('BackupManager direct v2 data compatibility', () => {
 
     expect(mockDbService.checkpointTruncate).not.toHaveBeenCalled()
     expect(mockWriteRestoreJournal).not.toHaveBeenCalled()
-    expect(mockArtifactBackfillHold.dispose).toHaveBeenCalledOnce()
+    expect(mockMcpTaskHold.dispose).toHaveBeenCalledOnce()
   })
 
-  it('leaves backup uncaptured if artifact backfill can still write to the live database', async () => {
-    mockArtifactBackfill.drainInFlight.mockResolvedValueOnce({ settled: false })
+  it('leaves backup uncaptured if MCP tasks can still write to the live database', async () => {
+    mockMcpTaskService.drainInFlight.mockResolvedValueOnce({ settled: false })
 
     await expect(backupManager.backup({} as Electron.IpcMainInvokeEvent, 'backup.zip', '/backups')).rejects.toThrow(
       'Background data writes did not quiesce'
@@ -819,24 +818,24 @@ describe('BackupManager direct v2 data compatibility', () => {
 
     expect(mockDbService.checkpointTruncate).not.toHaveBeenCalled()
     expect(mockCreateAtomicWriteStream).not.toHaveBeenCalled()
-    expect(mockArtifactBackfillHold.dispose).toHaveBeenCalledOnce()
+    expect(mockMcpTaskHold.dispose).toHaveBeenCalledOnce()
   })
 
-  it('opens staged files with write access before fsync on Windows', () => {
+  it('opens staged files with write access before fsync on Windows', async () => {
     const originalPlatform = process.platform
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
-    vi.mocked(fs.lstatSync).mockReturnValue(createStats('file') as never)
-    vi.mocked(fs.openSync).mockReturnValue(42)
+    vi.mocked(fs.lstat).mockResolvedValue(createStats('file') as never)
+    vi.mocked(fs.open as (path: string, flags: string) => Promise<number>).mockResolvedValue(42)
 
     try {
-      ;(backupManager as any).fsyncTree('/mock/userData/restore-staging/work.sqlite')
+      await (backupManager as any).fsyncTree('/mock/userData/restore-staging/work.sqlite')
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
     }
 
-    expect(fs.openSync).toHaveBeenCalledWith('/mock/userData/restore-staging/work.sqlite', 'r+')
-    expect(fs.fsyncSync).toHaveBeenCalledWith(42)
-    expect(fs.closeSync).toHaveBeenCalledWith(42)
+    expect(fs.open).toHaveBeenCalledWith('/mock/userData/restore-staging/work.sqlite', 'r+')
+    expect(fs.fsync).toHaveBeenCalledWith(42)
+    expect(fs.close).toHaveBeenCalledWith(42)
   })
 
   it('commits one crash-safe restore journal without relaunching inside staging', async () => {
@@ -844,7 +843,7 @@ describe('BackupManager direct v2 data compatibility', () => {
 
     await (backupManager as any).restoreDirect('/extract')
 
-    expect(mockArtifactBackfillHold.dispose).not.toHaveBeenCalled()
+    expect(mockMcpTaskHold.dispose).not.toHaveBeenCalled()
 
     expect(mockWriteRestoreJournal).toHaveBeenCalledWith(
       expect.objectContaining({

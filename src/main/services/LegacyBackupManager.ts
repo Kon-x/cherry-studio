@@ -391,6 +391,8 @@ class BackupManager {
       onProgress({ stage: 'copying_files', progress: 15, total: 100 })
       logger.debug('[backupDirect] Capturing v2 backup resources')
 
+      const mcpTaskService = application.get('McpTaskService')
+      const mcpEvents = application.get('McpEventSubscriptionService')
       const quiesceReason = 'backup: capture consistent snapshot'
       signal?.throwIfAborted()
       const aiStreamManager = application.get('AiStreamManager')
@@ -399,10 +401,14 @@ class BackupManager {
       try {
         writerHolds.push(aiStreamManager.pause(quiesceReason))
         writerHolds.push(jobManager.pause(quiesceReason))
+        writerHolds.push(mcpTaskService.pause(quiesceReason))
+        writerHolds.push(mcpEvents.pause(quiesceReason))
 
         const writerVerdicts = await Promise.all([
           aiStreamManager.drainInFlight({ timeoutMs: QUIESCE_TIMEOUT_MS }),
-          jobManager.drainInFlight({ timeoutMs: QUIESCE_TIMEOUT_MS })
+          jobManager.drainInFlight({ timeoutMs: QUIESCE_TIMEOUT_MS }),
+          mcpTaskService.drainInFlight({ timeoutMs: QUIESCE_TIMEOUT_MS }),
+          mcpEvents.drainInFlight({ timeoutMs: QUIESCE_TIMEOUT_MS })
         ])
         signal?.throwIfAborted()
         this.assertWritersDrained(writerVerdicts)
