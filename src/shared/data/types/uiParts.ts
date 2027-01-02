@@ -32,7 +32,7 @@ import {
   type CanonicalToolCall,
   ToolApprovalPromptSchema,
   type ToolApprovalPrompt
-} from '@cherrystudio/agent-runtime/tools'
+} from '@shared/ai/agentRuntimeTools'
 import { AgentSessionScheduledRunSchema } from '@shared/ai/agentSessionDelivery'
 import type { CompactionAnchorData } from '@shared/ai/compaction'
 import type { LocalAgentPlan } from '@shared/ai/localAgent'

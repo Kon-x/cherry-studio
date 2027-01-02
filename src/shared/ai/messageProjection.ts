@@ -1,6 +1,6 @@
 import { isEqual, omit } from 'es-toolkit'
 
-import { patchCanonicalTerminalDelta, type ToolTerminalDelta } from '@cherrystudio/agent-runtime/tools'
+import { patchCanonicalTerminalDelta, type ToolTerminalDelta } from '@shared/ai/agentRuntimeTools'
 import type { ExecutionId } from '@shared/ai/executionIdentity'
 import type { DeferredToolResultRef } from '@shared/ai/transport'
 import type { CherryUIMessage } from '@shared/data/types/message'
