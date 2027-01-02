@@ -81,9 +81,7 @@ describe('mcpTools execute wrapper', () => {
     // so resolveActiveServerById returns undefined and execute throws.
     getById.mockReturnValue({ id: 's1', name: 's1', isActive: false })
 
-    await expect(execute({}, { toolCallId: 'call-1' } as any)).rejects.toThrow(
-      'MCP server s1 is not active or no longer registered'
-    )
+    await expect(execute({}, { toolCallId: 'call-1' } as any)).rejects.toThrow(/unavailable/)
     // Never reaches the runtime when the server is inactive.
     expect(callTool).not.toHaveBeenCalled()
   })
