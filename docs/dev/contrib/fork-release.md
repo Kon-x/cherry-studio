@@ -126,7 +126,6 @@ pnpm check --plan
 pnpm typecheck
 pnpm exec vitest run <affected-test-file>
 pnpm docs:check
-pnpm exec eslint <changed-code-files>
 pnpm exec oxlint --deny-warnings <changed-code-files>
 pnpm exec oxfmt --check <changed-files>
 pnpm db:migrations:check
