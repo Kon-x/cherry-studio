@@ -10,7 +10,7 @@ sources:
 
 # Local Models
 
-Cherry Studio can run four model capabilities on the user's own machine: knowledge-base
+Cherry Studio can run five model capabilities on the user's own machine: GGUF chat, knowledge-base
 embedding, PaddleOCR text recognition, speech recognition with FunASR Nano or Qwen3-ASR, and speech synthesis with Qwen3-TTS or Kokoro. Their model
 bundles and required native runtimes are fetched on demand rather than shipped in the installer.
 
@@ -90,7 +90,7 @@ This metadata is for auditability; `repo` or `sources` still own the actual down
 Two words, deliberately distinct, both declared in `src/shared/data/presets/localModel.ts`
 so the renderer can speak them too:
 
-- A **capability** classifies models (`embedding`, `ocr`, `asr`, `tts`). It does not identify an installation.
+- A **capability** classifies models (`llm`, `embedding`, `ocr`, `asr`, `tts`). It does not identify an installation.
 - A **bundle id** identifies the exact model files/format/quantization a user installs.
   Status, download, cancellation, removal and inference preserve this identity.
 
