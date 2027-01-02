@@ -78,9 +78,6 @@ const {
     quit: vi.fn(),
     forceExit: vi.fn(),
     get: vi.fn((name: string) => {
-      if (name === 'DesktopRegionService') {
-        return { getEdition }
-      }
       if (name === 'PreferenceService') {
         return {
           get: (key: string) => prefValues[key],
@@ -114,6 +111,10 @@ const {
     defaultSessionMock
   }
 })
+
+vi.mock('@main/services/DesktopRegionService', () => ({
+  desktopRegionService: { getEdition }
+}))
 
 vi.mock('@main/core/platform', () => ({
   get isMac() {

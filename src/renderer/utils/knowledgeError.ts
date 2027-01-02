@@ -57,6 +57,8 @@ const translateKnowledgeItemErrorCode = (code: KnowledgeItemErrorCode, t: Knowle
       return t('knowledge.error.empty_indexable_text')
     case 'indexing_interrupted':
       return t('knowledge.error.indexing_interrupted')
+    case 'local_ocr_model_not_downloaded':
+      return t('file_processing.errors.local_ocr_model_not_downloaded' as never)
     default:
       return code satisfies never
   }

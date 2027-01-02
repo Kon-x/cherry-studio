@@ -6,6 +6,7 @@ import { loggerService } from '@logger'
 import type { McpInteractionContext } from '@main/ai/mcp/connections/McpConnection'
 import { registerMcpToolResources } from '@main/ai/messages/mcpToolResources'
 import { mcpServerService } from '@main/data/services/McpServerService'
+import { resolveMcpConnector } from '@shared/ai/tools/mcpConnector'
 import { isMcpToolDisabledBySource, isMcpToolForcePromptBySource } from '@shared/ai/tools/mcpSourcePolicy'
 import type { Assistant } from '@shared/data/types/assistant'
 import type { McpServer } from '@shared/data/types/mcpServer'
@@ -48,12 +49,14 @@ function interactionContext(options: Parameters<NonNullable<Tool['execute']>>[1]
 }
 
 /** Build the AI SDK Tool wrapper around a single McpTool. */
-function createMcpTool(mcpTool: McpTool, forcePrompt: boolean): Tool {
+function createMcpTool(mcpTool: McpTool, configuredServer: McpServer): Tool {
+  const connector = resolveMcpConnector(configuredServer)
   const metadata = {
     description: mcpTool.description,
     name: mcpTool.name,
     serverId: mcpTool.serverId,
     serverName: mcpTool.serverName,
+    ...(connector && { connector }),
     type: 'mcp' as const
   }
   return {
@@ -61,12 +64,17 @@ function createMcpTool(mcpTool: McpTool, forcePrompt: boolean): Tool {
     description: mcpTool.description || mcpTool.name,
     metadata: { cherry: { tool: metadata } },
     inputSchema: createMcpInputSchema(mcpTool.inputSchema as JSONSchema7),
-    needsApproval: async () => forcePrompt,
+    needsApproval: async () => {
+      const server = resolveActiveServerById(mcpTool.serverId)
+      return server && !isMcpToolDisabledBySource(server, mcpTool)
+        ? isMcpToolForcePromptBySource(server, mcpTool)
+        : false
+    },
     execute: async (args: Record<string, unknown>, options) => {
       const { toolCallId, abortSignal } = options
       const server = resolveActiveServerById(mcpTool.serverId)
-      if (!server) {
-        throw new Error(`MCP server ${mcpTool.serverId} is not active or no longer registered`)
+      if (!server || isMcpToolDisabledBySource(server, mcpTool)) {
+        throw new Error(`MCP tool ${mcpTool.name} is disabled or its server is unavailable`)
       }
       let appReference: McpAppReference | undefined
       const result: CallToolResult = await application.get('McpRuntimeService').callTool({
@@ -118,7 +126,7 @@ function toEntry(mcpTool: McpTool, server: McpServer): ToolEntry {
     namespaceLabel: `mcp:${server.name}`,
     description: mcpTool.description || mcpTool.name,
     defer: forcePrompt ? 'never' : 'auto',
-    tool: createMcpTool(mcpTool, forcePrompt),
+    tool: createMcpTool(mcpTool, server),
     applies: (scope) => scope.mcpToolIds.has(mcpTool.id)
   }
 }

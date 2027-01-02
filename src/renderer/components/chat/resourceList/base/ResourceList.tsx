@@ -331,7 +331,7 @@ function SectionCollapseActionButton({
   type = 'button',
   ...props
 }: SectionCollapseActionButtonProps) {
-  void alwaysVisible
+  alwaysVisible
   const actions = useResourceListActions()
   const view = useResourceListView()
   const section = view.sections.find((candidate) => candidate.section.id === sectionId)

@@ -49,6 +49,7 @@ export const DOCTOR_NAVIGATION_LABEL_KEYS = {
   '/settings/dependencies': 'settings.doctor.actions.open_dependencies',
   '/settings/general': 'settings.doctor.actions.open_general',
   '/settings/mcp': 'settings.doctor.actions.open_mcp',
+  '/app/marketplace/mcp': 'settings.doctor.actions.open_mcp',
   '/settings/provider': 'settings.doctor.actions.open_provider',
   '/settings/provider?id=claude-code': 'settings.doctor.actions.open_claude_code'
 } as const satisfies Record<DoctorNavigateTarget, string>

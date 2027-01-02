@@ -5,6 +5,7 @@ import type { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as CherryUiModule from '@cherrystudio/ui'
+import i18n from '@renderer/i18n/resolver'
 import { toast } from '@renderer/services/toast'
 import { ENDPOINT_TYPE } from '@shared/data/types/model'
 
@@ -522,7 +523,9 @@ describe('ProviderList', () => {
     await user.click(screen.getByRole('button', { name: '批量管理' }))
     await user.click(screen.getByRole('button', { name: 'OpenAI' }))
     await user.click(screen.getByRole('button', { name: 'Anthropic' }))
-    await user.click(screen.getByRole('button', { name: '删除 (2)' }))
+    await user.click(
+      screen.getByRole('button', { name: i18n.t('settings.provider.batch.delete_selected', { count: 2 }) })
+    )
 
     await waitFor(() => {
       expect(deleteProviderMock.mock.calls).toEqual([['openai'], ['anthropic']])

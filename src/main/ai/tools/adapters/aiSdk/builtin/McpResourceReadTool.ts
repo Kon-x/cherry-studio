@@ -93,7 +93,10 @@ const mcpResourceReadTool = tool({
   toModelOutput: ({ output }) => mcpResourceReadModelOutput(output),
   execute: async ({ serverId, uri, offset }, options) => {
     const { request } = getToolCallContext(options)
-    return readScopedMcpResource(resolveMcpResourceServers(request.assistant, request.mcpResourceServerIds), {
+    const servers = () => resolveMcpResourceServers(request.assistant, request.mcpResourceServerIds)
+    const initialServer = servers().find((server) => server.id === serverId)
+    const initiallyPrompted = initialServer ? isMcpResourceReadForcePrompt(initialServer) : true
+    return readScopedMcpResource(servers(), {
       serverId,
       uri,
       embeddedResources: request.mcpToolResources,
@@ -106,6 +109,28 @@ const mcpResourceReadTool = tool({
         requestId: options.toolCallId,
         model: request.model,
         roots: request.roots
+      },
+      async read() {
+        const server = servers().find((candidate) => candidate.id === serverId)
+        // Discovery awaits the server; a newly required approval revokes automatic admission.
+        if (!server || (!initiallyPrompted && isMcpResourceReadForcePrompt(server))) {
+          throw new Error('MCP resource read requires approval or its server is unavailable')
+        }
+        return (
+          await application.get('McpRuntimeService').getResource({
+            audience: 'model',
+            serverId,
+            uri,
+            signal: request.abortSignal,
+            interactionContext: {
+              windowId: request.windowId,
+              topicId: request.topicId,
+              requestId: options.toolCallId,
+              model: request.model,
+              roots: request.roots
+            }
+          })
+        ).contents
       }
     })
   }

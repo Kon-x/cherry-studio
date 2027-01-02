@@ -174,8 +174,9 @@ describe('NodeProxyController', () => {
     })
     proxyServer.on('connect', (request, clientSocket, head) => {
       tunnels.push(request.url ?? '')
-      const [host, port] = (request.url ?? '').split(':')
-      const target = net.connect(Number(port), host, () => {
+      const [, port] = (request.url ?? '').split(':')
+      // Resolve the fixture's synthetic localhost hostname without depending on system DNS.
+      const target = net.connect(Number(port), '127.0.0.1', () => {
         clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
         if (head?.length) target.write(head)
         target.pipe(clientSocket)

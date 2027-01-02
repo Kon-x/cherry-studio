@@ -44,7 +44,7 @@ for (const decision of ['Allow', 'Deny'] as const) {
       env: { E2E_MCP_CALLS_FILE: callsPath },
       isActive: true,
       isTrusted: true,
-      disabledAutoApproveTools: ['verify_connection']
+      toolSettings: { verify_connection: { autoApprove: false } }
     })
     await dataRequest(mainWindow, 'PATCH', `/assistants/${models.assistant.id}`, {
       mcpServerIds: [server.id],

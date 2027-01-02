@@ -160,7 +160,7 @@ vi.mock('@cherrystudio/ui', async (importOriginal) => {
       closeOnOverlayClick,
       ...props
     }: React.HTMLAttributes<HTMLDivElement> & { closeOnOverlayClick?: boolean }) => {
-      void closeOnOverlayClick
+      closeOnOverlayClick
       return (
         <div role="dialog" {...props}>
           {children}
@@ -238,7 +238,7 @@ vi.mock('@cherrystudio/ui', async (importOriginal) => {
       props: React.ButtonHTMLAttributes<HTMLButtonElement> & { selectedValue?: string; size?: string }
     ) => {
       const { children, selectedValue, size, ...buttonProps } = props
-      void size
+      size
 
       return (
         <button type="button" {...buttonProps} disabled={selectMockState.disabled}>

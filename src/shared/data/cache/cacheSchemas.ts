@@ -1,4 +1,9 @@
-import type { AiUsageRecordListSortBy, AiUsageRecordSortOrder } from '@shared/data/api/schemas/aiUsageRecords'
+import type { ComposerFollowupAcceptance, ComposerFollowupQueueSnapshot } from '@shared/ai/composerFollowups'
+import type {
+  AiUsageRecordListSortBy,
+  AiUsageRecordScope,
+  AiUsageRecordSortOrder
+} from '@shared/data/api/schemas/aiUsageRecords'
 import type { JobProgress, JobSnapshot } from '@shared/data/api/schemas/jobs'
 import type { LocalModelStatusSnapshots } from '@shared/data/presets/localModel'
 import type { FileProcessingTask } from '@shared/data/types/fileProcessing'
@@ -7,9 +12,19 @@ import type { CherryCloudPlanModel } from '@shared/ipc/schemas/cherryCloud'
 import type { AutoBackupEvent, AutoBackupType } from '@shared/types/backup'
 import type { AbsoluteFilePath } from '@shared/types/file'
 import type { StorageHealth } from '@shared/types/storageMonitor'
+import type { TerminalResourceView } from '@shared/types/terminal'
 
 import type { TopicStatusSnapshotEntry } from '../../ai/transport'
 import type * as CacheValueTypes from './cacheValueTypes'
+
+export type RemoteIdentityFailure = { status: 'retry' } | { status: 'reset'; revision: string; devices: number }
+
+export type RemoteRelayState =
+  | { status: 'connected'; endpoint: string }
+  | {
+      status: 'disabled' | 'connecting' | 'unavailable' | 'sign_in_required' | 'entitlement_required'
+      endpoint?: never
+    }
 
 /**
  * Cache Schema Definitions
@@ -130,9 +145,19 @@ export type UseCacheSchema = {
   'chat.web_search.searching': boolean
   // Per-topic composer draft. Renderer memory only; app restart discards it.
   'chat.composer_draft.${topicId}': CacheValueTypes.CacheChatComposerDraft
+  // Unsent field values of a render_ui call, keyed by message and tool call. Renderer memory only; restart discards them.
+  'chat.gen_ui.draft.${messageId}.${toolCallId}': Record<string, unknown> | null
   // Message-list scroll position memory, keyed per topic.
   // `null` = follow the latest message (at bottom or never scrolled).
   'chat.scroll_anchor.${topicId}': CacheValueTypes.ChatScrollAnchor | null
+  'agent.resource_tabs.${sessionId}': {
+    order: string[]
+    fileBrowserOpen: boolean
+    terminals: { id: string; title: string; generation?: string }[]
+    closeIntents: Pick<TerminalResourceView, 'id' | 'host'>[]
+    hiddenTerminalIds: string[]
+    selectedTerminalId: string | null
+  }
   // Detached Chat/Agent windows keep pane state within their renderer process. These values are
   // seeded from the matching persisted preference but never sync back to the main window.
   'ui.window.chat.sidebar.width': number
@@ -218,7 +243,16 @@ export const DefaultUseCache: UseCacheSchema = {
     mentionedModelIds: [],
     modelMultiSelectMode: false
   },
+  'chat.gen_ui.draft.${messageId}.${toolCallId}': null,
   'chat.scroll_anchor.${topicId}': null,
+  'agent.resource_tabs.${sessionId}': {
+    order: [],
+    fileBrowserOpen: false,
+    terminals: [],
+    closeIntents: [],
+    hiddenTerminalIds: [],
+    selectedTerminalId: null
+  },
   'ui.window.chat.sidebar.width': 275,
   'ui.window.chat.artifact_pane.width': 460,
   'ui.window.chat.resource_pane.width': 275,
@@ -271,9 +305,14 @@ export type SharedCacheSchema = {
   'doctor.state.${scope}': CacheValueTypes.CacheDoctorState
   'network.online': boolean
   'topic.stream.statuses.${topicId}': TopicStatusSnapshotEntry | null
+  'composer.followups.${topicId}': ComposerFollowupQueueSnapshot
+  'composer.followup_acceptance.${itemId}': ComposerFollowupAcceptance | null
   'topic.stream.last_seen_completion.${topicId}': number | null
   // Main-owned, session-only local model status and download progress.
   'local_model.statuses': LocalModelStatusSnapshots
+  // Refresh open model lists after a Provider Registry update.
+  'local_model.registry_revision': number
+  'agent.session.local_model.${sessionId}': { requestId: string; percent?: number } | null
   'feature.binary.latest_versions': Record<string, string>
   // API key rotation state (cross-window, tracks last used key per provider)
   'web_search.provider.last_used_key.${providerId}': string
@@ -296,6 +335,8 @@ export type SharedCacheSchema = {
   // Directory copy progress for a knowledge item, main -> all windows. Like
   // embedding progress, the prepare job owns this runtime-only value.
   'knowledge.item.directory_copy_progress.${itemId}': number | null
+  // Last blocked directory rebuild, owned by main and cleared when a new rebuild is accepted.
+  'knowledge.item.reindex_blocked.${itemId}': string | null
   // File-processing progress for a knowledge item, main -> all windows. KnowledgeService
   // mirrors the progress of the task the item waits on here when it changes, so the row can
   // show a percentage during the 'processing' wait; absence means the conversion has not started.
@@ -303,6 +344,7 @@ export type SharedCacheSchema = {
   // A file-processing task's latest state, main -> all windows. FileProcessingService rewrites it on
   // every change and lets only a terminal state expire; after that, ask `file_processing.get_task`.
   'file_processing.task.${taskId}': FileProcessingTask | null
+  // Per-session Agent Workbench tab layout synced across windows and mirrored into MainPersistCache.
 }
 
 export const DefaultSharedCache: SharedCacheSchema = {
@@ -322,8 +364,12 @@ export const DefaultSharedCache: SharedCacheSchema = {
   'doctor.state.${scope}': { status: 'idle' },
   'network.online': true,
   'topic.stream.statuses.${topicId}': null,
+  'composer.followups.${topicId}': { items: [], paused: false },
+  'composer.followup_acceptance.${itemId}': null,
   'topic.stream.last_seen_completion.${topicId}': null,
   'local_model.statuses': {},
+  'local_model.registry_revision': 0,
+  'agent.session.local_model.${sessionId}': null,
   'feature.binary.latest_versions': {},
   'web_search.provider.last_used_key.${providerId}': '',
   'ocr.provider.last_used_key.${providerId}': '',
@@ -335,6 +381,7 @@ export const DefaultSharedCache: SharedCacheSchema = {
   'storage.health': { level: 'ok', freeBytes: 0, totalBytes: 0, checkedAt: 0 },
   'backup.auto_sync.state.${type}': null,
   'knowledge.item.directory_copy_progress.${itemId}': null,
+  'knowledge.item.reindex_blocked.${itemId}': null,
   'knowledge.item.file_processing_progress.${itemId}': null,
   'file_processing.task.${taskId}': null
 }
@@ -358,6 +405,7 @@ export type RendererPersistCacheSchema = {
   'ui.global_search.recent_items': CacheValueTypes.GlobalSearchRecentEntry[]
   'ui.sidebar.docked_tabs': CacheValueTypes.Tab[]
   'ui.sidebar.width': number
+  'ui.sidebar.last_visible_width': number
   'ui.chat.sidebar.width': number
   'ui.chat.artifact_pane.width': number
   // Right-pane width for the topic/session list tab. Separate from the artifact pane's key so a
@@ -395,6 +443,7 @@ export type RendererPersistCacheSchema = {
   // them. The heatmap drill-down date stays component-local: a stored past date would reopen
   // the page on an empty range.
   'settings.usage.window': '30d' | '90d' | '365d'
+  'settings.usage.scope': AiUsageRecordScope
   'settings.usage.group_by': 'provider' | 'model' | 'apiKey' | 'source'
   'settings.usage.chart_metric': 'tokens' | 'requests' | 'cost'
   'settings.usage.chart_type': 'stack' | 'pie' | 'bar' | 'line'
@@ -419,10 +468,17 @@ export type RendererPersistCacheSchema = {
   'ui.screenshot.annotation_font_size': number
   // Set once any Subscribe touchpoint is used; hides the account-avatar subscription dot for good.
   'ui.cherry_cloud.subscribe_prompt_seen': boolean
+  // Set once the one-time Extensions navigation Spotlight guide is dismissed or confirmed inapplicable.
+  'ui.extensions.nav_guide_seen': boolean
+  'ui.agent.project_overview_guide_seen': boolean
   // Paid plan models last seen while signed in; the plans API needs a session, and the model picker
   // keeps offering them as locked rows after sign-out.
   'ui.cherry_cloud.plan_models': CherryCloudPlanModel[]
+  // Disposable plugin UI persist cache partitioned by pluginId -> key.
+  'plugin.ui_persist_cache': Record<string, Record<string, unknown>>
 }
+
+const DEFAULT_SIDEBAR_ICON_WIDTH = 48
 
 export const DefaultRendererPersistCache: RendererPersistCacheSchema = {
   'ui.model_selector.presentation': 'popover',
@@ -435,7 +491,8 @@ export const DefaultRendererPersistCache: RendererPersistCacheSchema = {
   'ui.tab.active_tab_id': '',
   'ui.global_search.recent_items': [],
   'ui.sidebar.docked_tabs': [],
-  'ui.sidebar.width': 50, // keep in sync with SIDEBAR_ICON_WIDTH (renderer Sidebar/constants.ts)
+  'ui.sidebar.last_visible_width': DEFAULT_SIDEBAR_ICON_WIDTH,
+  'ui.sidebar.width': DEFAULT_SIDEBAR_ICON_WIDTH,
   'ui.chat.sidebar.width': 275,
   'ui.chat.artifact_pane.width': 280,
   'ui.chat.resource_pane.width': 275, // keep in sync with 'ui.chat.sidebar.width'
@@ -456,6 +513,7 @@ export const DefaultRendererPersistCache: RendererPersistCacheSchema = {
   'settings.provider.filter_mode': 'all',
   'settings.device_connections.step': 'download',
   'settings.usage.window': '30d',
+  'settings.usage.scope': 'provider',
   'settings.usage.group_by': 'provider',
   'settings.usage.chart_metric': 'tokens',
   'settings.usage.chart_type': 'bar',
@@ -475,7 +533,10 @@ export const DefaultRendererPersistCache: RendererPersistCacheSchema = {
   'ui.screenshot.annotation_stroke_width': 4,
   'ui.screenshot.annotation_font_size': 20,
   'ui.cherry_cloud.subscribe_prompt_seen': false,
-  'ui.cherry_cloud.plan_models': []
+  'ui.extensions.nav_guide_seen': false,
+  'ui.agent.project_overview_guide_seen': false,
+  'ui.cherry_cloud.plan_models': [],
+  'plugin.ui_persist_cache': {}
 }
 
 /**
@@ -493,6 +554,8 @@ export type MainPersistCacheSchema = {
   // Last processed Cherry Cloud notification position per account id; losing one only rebuilds that baseline.
   'cherry_cloud.notification_cursors': Record<string, string>
   'cherryin.models.last_attempt_at': number | null
+  // Latest Codex CLI release on npm; losing it falls back to the built-in version until the next lookup.
+  'codex.client_version': { version: string | null; checkedAt: number | null }
   // Persist-layer self-test key: exercises the typed persist API and round-trip
   // tests for the generic mechanism, independent of any real consumer.
   'internal.persist_probe': number
@@ -508,6 +571,7 @@ export const DefaultMainPersistCache: MainPersistCacheSchema = {
   'backup.auto_sync.last_attempt_times': { webdav: null, s3: null, local: null, nutstore: null },
   'cherry_cloud.notification_cursors': {},
   'cherryin.models.last_attempt_at': null,
+  'codex.client_version': { version: null, checkedAt: null },
   'internal.persist_probe': 0,
   'window.bounds': {}
 }

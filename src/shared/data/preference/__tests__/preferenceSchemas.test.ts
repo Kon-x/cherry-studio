@@ -4,6 +4,10 @@ import type { PreferenceSchemas } from '../preferenceSchemas'
 import { DefaultPreferences } from '../preferenceSchemas'
 
 describe('DefaultPreferences', () => {
+  it('keeps HTML preview as the default for existing users', () => {
+    expect(DefaultPreferences.default['chat.code.html_artifact.default_view']).toBe('preview')
+  })
+
   it('keeps notification history enabled while sound, usage popups and an unset budget remain opt-in', () => {
     const defaults = DefaultPreferences.default as Record<string, unknown>
     expect({

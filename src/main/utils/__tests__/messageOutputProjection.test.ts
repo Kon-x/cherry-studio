@@ -1,3 +1,4 @@
+import { CallToolResultSchema } from '@modelcontextprotocol/core'
 import type { UIMessageChunk } from 'ai'
 import { describe, expect, it } from 'vitest'
 
@@ -43,6 +44,7 @@ const largeAgentWebSearch = {
   content: [
     {
       id: '70536f0b-1',
+      webProviderId: 'tavily',
       title: 'Entertainment news',
       url: 'https://example.com/news',
       content: 'x'.repeat(DEFER_TOOL_OUTPUT_BYTES + 1)
@@ -205,6 +207,15 @@ describe('message tool-output projection', () => {
     if (!deferred) expect(projected.output).toBe(output)
   })
 
+  it('keeps a redirected page associated with its input in a deferred fetch preview', () => {
+    const fetch = {
+      metadata: { ...largeAgentWebSearch.metadata, name: 'web_fetch' },
+      content: [{ ...largeAgentWebSearch.content[0], sourceUrlIndex: 1 }]
+    }
+    const projected = projectMessagePartForRenderer(partWith(fetch), TOPIC_ID, MESSAGE_ID)
+    expect(projected).toMatchObject({ output: { skeleton: { content: [{ sourceUrlIndex: 1 }] } } })
+  })
+
   it('keeps a bounded citation skeleton for an oversized agent lookup', () => {
     const projected = projectMessagePartForRenderer(partWith(largeAgentWebSearch), TOPIC_ID, MESSAGE_ID) as unknown as {
       output: {
@@ -215,7 +226,7 @@ describe('message tool-output projection', () => {
       }
     }
 
-    expect(projected.output.skeleton?.content[0]).toMatchObject({ id: '70536f0b-1' })
+    expect(projected.output.skeleton?.content[0]).toMatchObject({ id: '70536f0b-1', webProviderId: 'tavily' })
     expect(projected.output.skeleton?.content[0].content.length).toBeLessThan(
       largeAgentWebSearch.content[0].content.length
     )
@@ -411,5 +422,88 @@ describe('message tool-output projection', () => {
     expect(new TextEncoder().encode(JSON.stringify(projected.output)).length).toBeLessThanOrEqual(
       DEFER_TOOL_OUTPUT_BYTES
     )
+  })
+
+  it('strips redundant canonicalTool.output from callProviderMetadata and resultProviderMetadata when projecting tool results', () => {
+    const oversizedText = 'x'.repeat(64 * 1024)
+    const canonicalWithOutput = {
+      kind: 'read',
+      filePath: '/repo/large.txt',
+      output: oversizedText
+    }
+    const storedPart = {
+      type: 'dynamic-tool',
+      state: 'output-available',
+      toolName: 'Read',
+      toolCallId: TOOL_CALL_ID,
+      input: { file_path: '/repo/large.txt' },
+      output: oversizedText,
+      callProviderMetadata: { cherry: { canonicalTool: canonicalWithOutput } },
+      resultProviderMetadata: { cherry: { canonicalTool: canonicalWithOutput } }
+    } as unknown as CherryMessagePart
+
+    const projected = projectMessagePartForRenderer(storedPart, TOPIC_ID, MESSAGE_ID) as unknown as {
+      output: unknown
+      callProviderMetadata?: { cherry?: { canonicalTool?: Record<string, unknown> } }
+      resultProviderMetadata?: { cherry?: { canonicalTool?: Record<string, unknown> } }
+    }
+
+    expect(isDeferredToolOutput(projected.output)).toBe(true)
+    expect(projected.callProviderMetadata?.cherry?.canonicalTool).toEqual({
+      kind: 'read',
+      filePath: '/repo/large.txt'
+    })
+    expect(projected.resultProviderMetadata?.cherry?.canonicalTool).toEqual({
+      kind: 'read',
+      filePath: '/repo/large.txt'
+    })
+    expect(JSON.stringify(projected).length).toBeLessThan(2048)
+  })
+})
+
+describe('persisted tool media', () => {
+  it('projects ordinary saved MCP media markers to valid preview resources while preserving structuredContent (Findings #2 & #6)', () => {
+    const structuredSentinel = { type: 'image', mimeType: 'image/png', data: 'keep-me' }
+    const part = {
+      type: 'dynamic-tool',
+      state: 'output-available',
+      toolName: 'mcp_shot',
+      toolCallId: TOOL_CALL_ID,
+      input: {},
+      output: {
+        content: [
+          { type: 'image_ref', fileEntryId: 'fe-img', mimeType: 'image/png', bytes: 64 },
+          {
+            type: 'resource',
+            resource: {
+              uri: 'memory://report.pdf',
+              mimeType: 'application/pdf',
+              blobRef: { fileEntryId: 'fe-pdf', mimeType: 'application/pdf', bytes: 128 }
+            }
+          }
+        ],
+        structuredContent: structuredSentinel
+      }
+    } as unknown as CherryMessagePart
+
+    const projected = projectMessagePartForRenderer(part, TOPIC_ID, MESSAGE_ID) as unknown as {
+      output: Record<string, unknown>
+    }
+    expect(CallToolResultSchema.safeParse(projected.output).success).toBe(true)
+    expect(projected.output).toMatchObject({
+      content: [
+        {
+          type: 'resource_link',
+          uri: `cherry-media://tool-result/${encodeURIComponent(TOPIC_ID)}/${MESSAGE_ID}/${TOOL_CALL_ID}/0`,
+          name: 'image',
+          mimeType: 'image/png'
+        },
+        {
+          type: 'resource',
+          resource: { uri: 'memory://report.pdf', mimeType: 'application/pdf', text: '' }
+        }
+      ],
+      structuredContent: structuredSentinel
+    })
   })
 })

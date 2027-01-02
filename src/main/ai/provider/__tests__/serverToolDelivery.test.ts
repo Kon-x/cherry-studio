@@ -18,6 +18,7 @@ import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@shared/data/types/model'
 import type { Model } from '@shared/data/types/model'
 import type { Provider } from '@shared/data/types/provider'
 import { isBuiltinWebSearchAvailable, resolveWebToolRoutes } from '@shared/utils/provider'
+import { isSystemProviderId } from '@shared/utils/systemProviderId'
 
 import { extensions } from '../extensions'
 
@@ -34,8 +35,6 @@ type Delivery =
   | { kind: 'factories'; names: string[] }
   /** Delivered as plain provider options (`getWebSearchParams`), no factory involved. */
   | { kind: 'provider-options' }
-  /** The model searches unconditionally; no request mutation needed. */
-  | { kind: 'implicit' }
   /** Gateway resolves to another row's factories via model/endpoint mapping. */
   | { kind: 'gateway-mapped' }
   /** Appended to the serialized request body by a custom `fetch` (openai adapter drops unknown tools). */
@@ -60,10 +59,12 @@ const DELIVERY: Record<string, Partial<Record<string, Delivery>>> = {
   openai: { 'web-search': factories('openai', 'openai-chat') },
   grok: { 'web-search': factories('xai-responses') },
   openrouter: { 'web-search': factories('openrouter'), 'url-context': factories('openrouter') },
-  perplexity: { 'web-search': { kind: 'implicit' } },
+  perplexity: { 'web-search': { kind: 'provider-options' } },
   // Responses-endpoint models only; the openai extension's factory emits the bare tool shape.
   doubao: { 'web-search': factories('openai') },
   deepseek: { 'web-search': factories('openai') },
+  // Token Plan shares Qwen Cloud's Chat parameters and uses the OpenAI factory on Responses.
+  'qwen-token-plan': { 'web-search': factories('openai') },
   // web-search: enable_search body params (getWebSearchParams). url-context (web_extractor): chat upgrades
   // search_strategy to `agent_max` (provider-options), Responses appends the `web_extractor` tool via a
   // custom-fetch body transform (appendDashScopeWebExtractor) — the openai adapter drops unknown tool ids.
@@ -73,6 +74,8 @@ const DELIVERY: Record<string, Partial<Record<string, Delivery>>> = {
   qwencloud: { 'web-search': { kind: 'provider-options' }, 'url-context': factories('anthropic') },
   // web_search marker via providerOptions, moved into `tools` by transformZhipuRequestBody.
   zhipu: { 'web-search': { kind: 'provider-options' } },
+  // Z.AI global shares the zhipu marker-and-transform path with its own search_pro_jina engine.
+  zai: { 'web-search': { kind: 'provider-options' } },
   // Formula-backed web-search tool injected by the moonshot extension factory.
   moonshot: { 'web-search': factories('moonshot') },
   'moonshot-global': { 'web-search': factories('moonshot') },
@@ -93,7 +96,7 @@ const providers: Array<{ id: string; serverTools?: Array<{ id: string; vendors?:
 ).providers
 
 const declared = providers
-  .filter((provider) => provider.serverTools?.length)
+  .filter((provider) => isSystemProviderId(provider.id) && provider.serverTools?.length)
   .flatMap((provider) =>
     provider.serverTools!.map((tool) => ({ providerId: provider.id, toolId: tool.id, vendors: tool.vendors }))
   )

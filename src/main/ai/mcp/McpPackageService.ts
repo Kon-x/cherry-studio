@@ -1,19 +1,32 @@
-import * as fs from 'fs'
-import * as path from 'path'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 
 import StreamZip from 'node-stream-zip'
 import { v4 as uuidv4 } from 'uuid'
 
 import { application } from '@application'
 import { loggerService } from '@logger'
-import { BaseService, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
+import {
+  applyPlatformOverrides,
+  type BaseMcpPackageManifest,
+  type McpPackageManifest,
+  type ResolvedMcpConfig
+} from '@main/utils/mcpPackageManifest'
 import { assertNoFoldedPathCollisions, assertZipEntriesWithin } from '@main/utils/zipSafety'
+
+export {
+  applyPlatformOverrides,
+  buildResolvedEnv,
+  performVariableSubstitution,
+  validateArgs,
+  validateCommand
+} from '@main/utils/mcpPackageManifest'
+export type { DxtManifest, McpbManifest, McpPackageManifest, ResolvedMcpConfig } from '@main/utils/mcpPackageManifest'
 
 const logger = loggerService.withContext('McpPackageService')
 
 /**
  * Ensure a target path is within the base directory to prevent path traversal attacks.
- * This is the correct approach: validate the final resolved path rather than sanitizing input.
  *
  * @param basePath - The base directory that the target must be within
  * @param targetPath - The target path to validate
@@ -32,70 +45,6 @@ export function ensurePathWithin(basePath: string, targetPath: string): string {
   return resolvedTarget
 }
 
-interface BaseMcpPackageManifest {
-  name: string
-  display_name?: string
-  version: string
-  description?: string
-  long_description?: string
-  author?: {
-    name?: string
-    email?: string
-    url?: string
-  }
-  repository?: {
-    type?: string
-    url?: string
-  }
-  homepage?: string
-  documentation?: string
-  support?: string
-  icon?: string
-  server: {
-    type: string
-    entry_point: string
-    mcp_config: {
-      command: string
-      args: string[]
-      env?: Record<string, string>
-      platform_overrides?: {
-        [platform: string]: {
-          command?: string
-          args?: string[]
-          env?: Record<string, string>
-        }
-      }
-    }
-  }
-  tools?: Array<{
-    name: string
-    description: string
-  }>
-  keywords?: string[]
-  license?: string
-  user_config?: Record<string, any>
-  compatibility?: {
-    claude_desktop?: string
-    platforms?: string[]
-    runtimes?: Record<string, string>
-  }
-}
-
-export interface DxtManifest extends BaseMcpPackageManifest {
-  dxt_version: string
-}
-
-export interface McpbManifest extends BaseMcpPackageManifest {
-  manifest_version: string
-}
-
-export type McpPackageManifest = DxtManifest | McpbManifest
-
-type ParsedMcpPackageManifest = BaseMcpPackageManifest & {
-  dxt_version?: string
-  manifest_version?: string
-}
-
 export interface McpPackageUploadResult {
   success: boolean
   data?: {
@@ -109,154 +58,9 @@ export type McpPackageFormat = 'dxt' | 'mcpb'
 
 const MCP_PACKAGE_UPLOAD_MAX_BYTES = 100 * 1024 * 1024
 
-/**
- * Validate and sanitize a command to prevent path traversal attacks.
- * Commands should be either:
- * 1. Simple command names (e.g., "node", "python", "npx") - looked up in PATH
- * 2. Absolute paths (e.g., "/usr/bin/node", "C:\\Program Files\\node\\node.exe")
- * 3. Relative paths starting with ./ or .\ (relative to extractDir)
- *
- * Rejects commands containing path traversal sequences (..)
- *
- * @param command - The command to validate
- * @returns The validated command
- * @throws Error if command contains path traversal or is invalid
- */
-export function validateCommand(command: string): string {
-  if (!command || typeof command !== 'string') {
-    throw new Error('Invalid command: command must be a non-empty string')
-  }
-
-  const trimmed = command.trim()
-  if (!trimmed) {
-    throw new Error('Invalid command: command cannot be empty')
-  }
-
-  // Check for path traversal sequences
-  // This catches: .., ../, ..\, /../, \..\, etc.
-  if (/(?:^|[/\\])\.\.(?:[/\\]|$)/.test(trimmed) || trimmed === '..') {
-    throw new Error(`Invalid command: path traversal detected in "${command}"`)
-  }
-
-  // Check for null bytes
-  if (trimmed.includes('\0')) {
-    throw new Error('Invalid command: null byte detected')
-  }
-
-  return trimmed
-}
-
-/**
- * Validate command arguments to prevent injection attacks.
- * Rejects arguments containing path traversal sequences.
- *
- * @param args - The arguments array to validate
- * @returns The validated arguments array
- * @throws Error if any argument contains path traversal
- */
-export function validateArgs(args: string[]): string[] {
-  if (!Array.isArray(args)) {
-    throw new Error('Invalid args: must be an array')
-  }
-
-  return args.map((arg, index) => {
-    if (typeof arg !== 'string') {
-      throw new Error(`Invalid args: argument at index ${index} must be a string`)
-    }
-
-    // Check for null bytes
-    if (arg.includes('\0')) {
-      throw new Error(`Invalid args: null byte detected in argument at index ${index}`)
-    }
-
-    // Check for path traversal in arguments that look like paths
-    // Only validate if the arg contains path separators (indicating it's meant to be a path)
-    if ((arg.includes('/') || arg.includes('\\')) && /(?:^|[/\\])\.\.(?:[/\\]|$)/.test(arg)) {
-      throw new Error(`Invalid args: path traversal detected in argument at index ${index}`)
-    }
-
-    return arg
-  })
-}
-
-export function performVariableSubstitution(
-  value: string,
-  extractDir: string,
-  userConfig?: Record<string, any>
-): string {
-  let result = value
-
-  // Replace ${__dirname} with the extraction directory
-  result = result.replace(/\$\{__dirname\}/g, extractDir)
-
-  // Replace ${HOME} with user's home directory
-  result = result.replace(/\$\{HOME\}/g, application.getPath('sys.home'))
-
-  // Replace ${DESKTOP} with user's desktop directory
-  result = result.replace(/\$\{DESKTOP\}/g, application.getPath('sys.desktop'))
-
-  // Replace ${DOCUMENTS} with user's documents directory
-  result = result.replace(/\$\{DOCUMENTS\}/g, application.getPath('sys.documents'))
-
-  // Replace ${DOWNLOADS} with user's downloads directory
-  result = result.replace(/\$\{DOWNLOADS\}/g, application.getPath('sys.downloads'))
-
-  // Replace ${pathSeparator} or ${/} with the platform-specific path separator
-  result = result.replace(/\$\{pathSeparator\}/g, path.sep)
-  result = result.replace(/\$\{\/\}/g, path.sep)
-
-  // Replace ${user_config.KEY} with user-configured values
-  if (userConfig) {
-    result = result.replace(/\$\{user_config\.([^}]+)\}/g, (match, key) => {
-      return userConfig[key] || match // Keep original if not found
-    })
-  }
-
-  return result
-}
-
-/**
- * Process-affecting environment variables that must never be set from MCP package config.
- * These can alter how the spawned process loads code (preloading shared libraries, injecting
- * Node flags), so a malicious manifest could use them to execute arbitrary code despite the
- * command/arg validation above.
- */
-const DXT_ENV_DENYLIST = ['NODE_OPTIONS', 'LD_PRELOAD', 'LD_LIBRARY_PATH']
-
-/**
- * Validate an MCP package environment map and build a new sanitized object.
- * Package env values bypass the command/arg validation, so apply equivalent hardening here:
- * reject null bytes in keys/values and denylist process-affecting variables.
- *
- * @throws Error if a key/value contains a null byte or a key is denylisted
- */
-export function buildResolvedEnv(
-  env: Record<string, string>,
-  extractDir: string,
-  userConfig?: Record<string, any>
-): Record<string, string> {
-  const resolvedEnv: Record<string, string> = {}
-
-  for (const [key, value] of Object.entries(env)) {
-    if (key.includes('\0')) {
-      throw new Error('Invalid MCP package env: null byte detected in environment variable name')
-    }
-
-    // Denylist process-affecting variables (DYLD_* on macOS, plus exact matches above).
-    const canonicalKey = key.toUpperCase()
-    if (DXT_ENV_DENYLIST.includes(canonicalKey) || canonicalKey.startsWith('DYLD_')) {
-      throw new Error(`Invalid MCP package env: environment variable "${key}" is not allowed`)
-    }
-
-    const substituted = performVariableSubstitution(value, extractDir, userConfig)
-    if (substituted.includes('\0')) {
-      throw new Error(`Invalid MCP package env: null byte detected in value of environment variable "${key}"`)
-    }
-
-    resolvedEnv[key] = substituted
-  }
-
-  return resolvedEnv
+type ParsedMcpPackageManifest = BaseMcpPackageManifest & {
+  dxt_version?: string
+  manifest_version?: string
 }
 
 export function validatePackageUploadPayload(
@@ -304,68 +108,17 @@ export function validatePackageUploadPayload(
   return buffer
 }
 
-export function applyPlatformOverrides(mcpConfig: any, extractDir: string, userConfig?: Record<string, any>): any {
-  const platform = process.platform
-  // Deep-copy the nested env so substitution never mutates the caller's manifest object.
-  const resolvedConfig = { ...mcpConfig, env: mcpConfig.env ? { ...mcpConfig.env } : mcpConfig.env }
-
-  // Apply platform-specific overrides
-  if (mcpConfig.platform_overrides && mcpConfig.platform_overrides[platform]) {
-    const override = mcpConfig.platform_overrides[platform]
-
-    // Override command if specified
-    if (override.command) {
-      resolvedConfig.command = override.command
-    }
-
-    // Override args if specified
-    if (override.args) {
-      resolvedConfig.args = override.args
-    }
-
-    // Merge environment variables
-    if (override.env) {
-      resolvedConfig.env = { ...resolvedConfig.env, ...override.env }
-    }
-  }
-
-  // Apply variable substitution to all string values
-  if (resolvedConfig.command) {
-    resolvedConfig.command = performVariableSubstitution(resolvedConfig.command, extractDir, userConfig)
-    // Validate command after substitution to prevent path traversal attacks
-    resolvedConfig.command = validateCommand(resolvedConfig.command)
-  }
-
-  if (resolvedConfig.args) {
-    resolvedConfig.args = resolvedConfig.args.map((arg: string) =>
-      performVariableSubstitution(arg, extractDir, userConfig)
-    )
-    // Validate args after substitution to prevent path traversal attacks
-    resolvedConfig.args = validateArgs(resolvedConfig.args)
-  }
-
-  if (resolvedConfig.env) {
-    // Build a new env object rather than mutating; also rejects null bytes and denylisted vars.
-    resolvedConfig.env = buildResolvedEnv(resolvedConfig.env, extractDir, userConfig)
-  }
-
-  return resolvedConfig
-}
-
-export interface ResolvedMcpConfig {
-  command: string
-  args: string[]
-  env?: Record<string, string>
-}
-
-@Injectable('McpPackageService')
-@ServicePhase(Phase.WhenReady)
-export class McpPackageService extends BaseService {
+export class McpPackageService {
   private get tempDir(): string {
     return application.getPath('feature.dxt.uploads.temp')
   }
   private get mcpDir(): string {
     return application.getPath('feature.mcp')
+  }
+
+  private isWithinDir(baseDir: string, targetPath: string): boolean {
+    const relative = path.relative(baseDir, targetPath)
+    return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
   }
 
   private async moveDirectory(source: string, destination: string): Promise<void> {
@@ -446,10 +199,6 @@ export class McpPackageService extends BaseService {
       }
       throw error
     }
-  }
-
-  protected async onStop(): Promise<void> {
-    this.cleanup()
   }
 
   /**
@@ -593,18 +342,39 @@ export class McpPackageService extends BaseService {
   }
 
   /**
-   * Get resolved MCP configuration for a package server with platform overrides and variable substitution
+   * Get resolved MCP configuration for a legacy package server with platform overrides and variable substitution
    */
-  public getResolvedMcpConfig(dxtPath: string, userConfig?: Record<string, any>): ResolvedMcpConfig | null {
+  public getResolvedMcpConfig(dxtPath: string, userConfig?: Record<string, unknown>): ResolvedMcpConfig | null {
     try {
-      // Read the manifest from the package server directory
-      const manifestPath = path.join(dxtPath, 'manifest.json')
+      const resolvedMcpDir = path.resolve(this.mcpDir)
+      const resolvedDxtPath = path.resolve(dxtPath)
+      const realMcpDir = fs.existsSync(resolvedMcpDir) ? fs.realpathSync(resolvedMcpDir) : null
+      const lexicallyWithin =
+        this.isWithinDir(resolvedMcpDir, resolvedDxtPath) ||
+        (realMcpDir !== null && this.isWithinDir(realMcpDir, resolvedDxtPath))
+      if (!lexicallyWithin) {
+        logger.warn(`Blocked package resolution outside MCP directory: ${dxtPath}`)
+        return null
+      }
+
+      const manifestPath = path.join(resolvedDxtPath, 'manifest.json')
       if (!fs.existsSync(manifestPath)) {
         logger.error(`Manifest not found: ${manifestPath}`)
         return null
       }
 
-      const manifestContent = fs.readFileSync(manifestPath, 'utf-8')
+      const realDxtPath = fs.realpathSync(resolvedDxtPath)
+      const realManifestPath = fs.realpathSync(manifestPath)
+      if (
+        !realMcpDir ||
+        !this.isWithinDir(realMcpDir, realDxtPath) ||
+        !this.isWithinDir(realDxtPath, realManifestPath)
+      ) {
+        logger.warn(`Blocked symlinked package resolution outside MCP directory: ${dxtPath}`)
+        return null
+      }
+
+      const manifestContent = fs.readFileSync(realManifestPath, 'utf-8')
       const manifest: McpPackageManifest = JSON.parse(manifestContent)
 
       if (!manifest.server?.mcp_config) {
@@ -612,8 +382,7 @@ export class McpPackageService extends BaseService {
         return null
       }
 
-      // Apply platform overrides and variable substitution
-      const resolvedConfig = applyPlatformOverrides(manifest.server.mcp_config, dxtPath, userConfig)
+      const resolvedConfig = applyPlatformOverrides(manifest.server.mcp_config, realDxtPath, userConfig)
 
       logger.debug('Resolved MCP config:', {
         command: resolvedConfig.command,
@@ -628,18 +397,75 @@ export class McpPackageService extends BaseService {
     }
   }
 
-  public cleanupPackageServer(serverName: string): boolean {
+  private resolveContainedMcpDir(targetPath: string): string | null {
     try {
-      const serverDirName = `server-${serverName}`
-      const serverDir = ensurePathWithin(this.mcpDir, path.join(this.mcpDir, serverDirName))
+      return ensurePathWithin(this.mcpDir, targetPath)
+    } catch (error) {
+      if (fs.existsSync(this.mcpDir) && fs.existsSync(targetPath)) {
+        try {
+          return ensurePathWithin(fs.realpathSync(this.mcpDir), fs.realpathSync(targetPath))
+        } catch (realError) {
+          logger.warn('Refusing to remove dxtPath outside MCP directory', {
+            targetPath,
+            error: realError instanceof Error ? realError.message : String(realError)
+          })
+          return null
+        }
+      }
+      logger.warn('Refusing to remove dxtPath outside MCP directory', {
+        targetPath,
+        error: error instanceof Error ? error.message : String(error)
+      })
+      return null
+    }
+  }
 
-      if (fs.existsSync(serverDir)) {
-        logger.debug(`Removing package server directory: ${serverDir}`)
-        fs.rmSync(serverDir, { recursive: true, force: true })
+  public normalizePackageDirKey(targetPath: string): string {
+    let resolved = path.resolve(targetPath)
+    if (fs.existsSync(resolved)) {
+      try {
+        resolved = fs.realpathSync(resolved)
+      } catch {
+        // Keep lexical path.resolve when realpath fails on transient entries.
+      }
+    }
+    return process.platform === 'win32' || process.platform === 'darwin' ? resolved.toLowerCase() : resolved
+  }
+
+  /**
+   * Resolve the contained directory within `feature.mcp` that `cleanupPackageServer`
+   * would remove, returning `null` if `dxtPath` escapes or no directory exists.
+   */
+  public resolveCleanupDir(serverName: string, dxtPath?: string): string | null {
+    try {
+      const trimmedDxtPath = dxtPath?.trim()
+      if (trimmedDxtPath) {
+        const resolvedDxtDir = this.resolveContainedMcpDir(trimmedDxtPath)
+        if (!resolvedDxtDir) {
+          return null
+        }
+        if (fs.existsSync(resolvedDxtDir)) {
+          return resolvedDxtDir
+        }
+      }
+
+      const serverDir = ensurePathWithin(this.mcpDir, path.join(this.mcpDir, `server-${serverName}`))
+      return fs.existsSync(serverDir) ? serverDir : null
+    } catch {
+      return null
+    }
+  }
+
+  public cleanupPackageServer(serverName: string, dxtPath?: string): boolean {
+    try {
+      const targetDir = this.resolveCleanupDir(serverName, dxtPath)
+      if (targetDir) {
+        logger.debug(`Removing package server directory: ${targetDir}`)
+        fs.rmSync(targetDir, { recursive: true, force: true })
         return true
       }
 
-      logger.warn(`Server directory not found: ${serverDir}`)
+      logger.warn(`Server directory not found: ${dxtPath?.trim() || path.join(this.mcpDir, `server-${serverName}`)}`)
       return false
     } catch (error) {
       logger.error('Failed to cleanup package server:', error as Error)
@@ -649,7 +475,6 @@ export class McpPackageService extends BaseService {
 
   public cleanup() {
     try {
-      // Clean up temp directory
       if (fs.existsSync(this.tempDir)) {
         fs.rmSync(this.tempDir, { recursive: true, force: true })
       }
@@ -658,5 +483,7 @@ export class McpPackageService extends BaseService {
     }
   }
 }
+
+export const mcpPackageService = new McpPackageService()
 
 export default McpPackageService

@@ -22,19 +22,28 @@ files:
   - "!**/node_modules/@anthropic-ai/claude-agent-sdk{,-*}/**"
   - "!**/node_modules/@cherrystudio/{agent-behavior,agent-runtime,computer-use}{,-*}/**"
   - "!**/node_modules/@earendil-works/{pi-*,chord}/**"
+  - "!out/pi-acp/**"
+  - "!**/node_modules/@cursor/sdk/dist/{bundled,esm}/**" # The packaged main process loads the CommonJS entry.
+  - "!**/node_modules/@google/genai/dist/{web/**,index.cjs,index.mjs}" # Both require and import use dist/node.
+  # These OpenTelemetry packages resolve to build/src in Node, including ESM imports.
+  - "!**/node_modules/@opentelemetry/{api,api-logs,core,instrumentation,resources,sdk-trace,sdk-trace-base,semantic-conventions}/build/{esm,esnext}/**"
   - "!**/{.vscode,.yarn,.yarn-lock,.github,.cursorrules,.prettierrc}"
   - "!electron.vite.config.{js,ts,mjs,cjs}}"
+  - "!electron.vite.pi.config.ts"
+  - "!vite.ui-icons.config.ts"
   - "!electron-builder.*.config.cjs"
   - "!release-bundle.json"
   - "!electron.vite.entries.config.ts"
   - "!.*"
   - "!components.json"
+  - "!oxlint.config.mts"
   - "!**/{.eslintignore,.eslintrc.js,.eslintrc.json,.eslintcache,root.eslint.config.js,eslint.config.js,.eslintrc.cjs,.prettierignore,.prettierrc.yaml,eslint.config.mjs,dev-app-update.yml,CHANGELOG.md,README.md,.oxfmtrc.json}"
   - "!**/{.env,.env.*,.npmrc,pnpm-lock.yaml}"
   - "!**/{tsconfig.json,tsconfig.tsbuildinfo,tsconfig.node.json,tsconfig.web.json}"
   - "!**/{.editorconfig,.jekyll-metadata}"
   - "!src"
   - "!native"
+  - "!migrations/sqlite-drizzle/**" # The packaged migration reader uses extraResources.
   - "!config"
   - "!patches"
   - "!**/node_modules/**/*.cpp"
@@ -55,6 +64,10 @@ files:
   - "!**/{test,tests,__tests__,powered-test,coverage}/**"
   - "!**/{example,examples}/**"
   - "!**/*.{spec,test}.{js,jsx,ts,tsx}"
+  # The voice utility uses ts-ebml/lib, which requires ebml/lib/ebml.js.
+  - "!**/node_modules/ts-ebml/{lib/test.js,dist/**}"
+  - "!**/node_modules/ebml/{example.js,streamExample.js,media/test.webm,lib/ebml.*.js}"
+  - "!**/node_modules/zlibjs/bin/{*.dev.js,*.dev.min.js}"
   - "!**/*.min.*.map"
   - "!**/*.d.ts"
   - "!**/dist/es6/**"
@@ -64,27 +77,39 @@ files:
   - "!**/{LICENSE,license,LICENSE.*,*.LICENSE.txt,NOTICE.txt,README.md,readme.md,CHANGELOG.md}"
   - "!node_modules/mammoth/{mammoth.browser.js,mammoth.browser.min.js}"
   - "!**/node_modules/better-sqlite3/{bin,build,deps,src}/**"
-  - "!**/node_modules/{selection-hook,@earendil-works/pi-coding-agent}/docs/**"
+  - "!**/node_modules/{selection-hook,@earendil-works/pi-coding-agent,@earendil-works/chord,ai,@ai-sdk/gateway,undici}/docs/**"
+  - "!**/node_modules/{ts-ebml,bignumber.js}/doc/**"
+  - "!**/node_modules/@vectorstores/env/dist/index.{browser,edge-light,workerd}.js"
+  - "!**/node_modules/protobufjs/dist/**" # Node loads the root entry points and src/.
+  - "!**/node_modules/web-streams-polyfill/dist/*.{mjs,min.js}" # fetch-blob requires ponyfill.es2018.js.
+  - "!node_modules/@techstark/opencv-js/dist/opencv.js" # before-pack replaces the inline WASM with a local sibling.
   # node-gyp-build prefers build/Release over prebuilds/, so ship the prebuilds and drop the
   # host-arch rebuild — a cross-built arm64 package would otherwise load the x86-64 binary (#20530).
   - "!node_modules/selection-hook/build/**"
   - "!node_modules/selection-hook/node_modules" # we don't need what in the node_modules dir
   - "!node_modules/selection-hook/src" # we don't need source files
-  - "!node_modules/tesseract.js-core/{tesseract-core.js,tesseract-core.wasm,tesseract-core.wasm.js}" # we don't need source files
-  - "!node_modules/tesseract.js-core/{tesseract-core-lstm.js,tesseract-core-lstm.wasm,tesseract-core-lstm.wasm.js}" # we don't need source files
-  - "!node_modules/tesseract.js-core/{tesseract-core-simd.js,tesseract-core-simd.wasm,tesseract-core-simd.wasm.js}" # tesseract.js loads tesseract-core-simd-lstm (default LSTM_ONLY OEM on SIMD)
-  - "!**/node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js"
+  - "!**/node_modules/tesseract.js/{docs,dist}/**" # The Node worker and its entry point are in src.
+  # In tesseract.js 6.0.1 the Node loader compares a boolean to numeric OEM modes and selects the full core.
+  # Both full cores use standalone WASM files.
+  - "!**/node_modules/tesseract.js-core/tesseract-core{-lstm,-simd-lstm}.{js,wasm}"
+  - "!**/node_modules/tesseract.js-core/tesseract-core*.wasm.js"
+  # The inference utility process requires transformers.node.cjs and loads the native ONNX Runtime separately.
+  - "!**/node_modules/@huggingface/transformers/src/**"
+  - "!**/node_modules/@huggingface/transformers/dist/{ort-wasm-simd-threaded.jsep.mjs,transformers{,.min,.web,.web.min}.js,transformers.node{,.min}.mjs,transformers.node.min.cjs}"
   - "!node_modules/onnxruntime-web/**" # transformers.js's browser/WASM backend; local inference always runs onnxruntime-node instead
   - "!node_modules/@huggingface/transformers/node_modules/onnxruntime-web/**" # same package, nested copy
   - "!node_modules/onnxruntime-node/bin/**" # native binary is downloaded on first use (Toolchain/onnxruntime), never bundled — see OnnxRuntimeBinaryService
   - "!node_modules/sherpa-onnx-{darwin,linux,win}-*/**" # binaries are downloaded on first use; only the JS wrapper ships
   - "!**/*.{h,iobj,ipdb,tlog,recipe,vcxproj,vcxproj.filters,Makefile,*.Makefile}" # filter .node build files
-  - "resources/**/*" # include all files in resources, and unpack them from asar for runtime access
+  - "resources/**/*"
+  - "!resources/terminal/**"
   - "!resources/devtools/**" # dev-only extensions are loaded from source in development
 asarUnpack:
+  - "**/node_modules/@node-datachannel/*/**"
   - resources/**
   - "!resources/devtools/**"
   - "**/*.{metal,exp,lib}"
+  - "node_modules/@cursor/sdk-*/**" # Cursor locates platform executables by package path.
   - "node_modules/@img/sharp-*/**"
   - "node_modules/sharp/**"
   - "node_modules/@img/colour/**"
@@ -107,6 +132,9 @@ extraResources:
     to: "voice-audio/NOTICE.txt"
   - from: "migrations/sqlite-drizzle"
     to: "migrations/sqlite-drizzle"
+    filter:
+      - "*.sql"
+      - "meta/_journal.json"
   - from: "packages/provider-registry/data"
     to: "provider-registry"
   - from: "node_modules/pdfjs-dist/cmaps"
@@ -150,7 +178,7 @@ mac:
   # Keep unchanged renderer assets reusable across macOS ZIP updates.
   asarUnpack:
     - "out/renderer/assets/*.{wasm,ttf,woff,woff2}"
-    - "node_modules/@techstark/opencv-js/dist/opencv.js"
+    - ".opencv-*/opencv.{js,wasm}" # asarUnpack matches the staging path before the file set is relocated.
     - "node_modules/tesseract.js-core/*.wasm"
   extraFiles:
     - from: native/system-speech/dist/native/darwin-${arch}/cherry-system-speech
@@ -175,7 +203,8 @@ mac:
     - target: dmg
     - target: zip
 dmg:
-  format: ULFO
+  # ULMO support is backported in the app-builder-lib patch (electron-builder#10018).
+  format: ULMO
   writeUpdateInfo: false
   # PNGs are rendered from build/dmg-background.svg; Finder's title bar hides the bottom 32px.
   background: build/dmg-background.png
@@ -211,7 +240,7 @@ linux:
 rpm:
   # Workaround for electron build issue on rpm package:
   # https://github.com/electron/forge/issues/3594
-  fpm: ["--rpm-rpmbuild-define=_build_id_links none"]
+  fpm: ["--rpm-rpmbuild-define=_build_id_links none", "--rpm-rpmbuild-define=_binary_payload w2T0.xzdio"]
 publish:
   provider: generic
   url: https://github.com/Kon-x/cherry-studio/releases/latest/download
@@ -225,26 +254,26 @@ artifactBuildCompleted: scripts/packaging/artifact-build-completed.js
 releaseInfo:
   releaseNotes: |
     <!--LANG:en-->
-    # Cherry Studio 2.2.6-kx.1
+    # Cherry Studio 2.2.12-kx.1
 
-    Windows x64 release of the Kon-x fork, based on official Cherry Studio 2.2.6.
+    Windows x64 release of the Kon-x fork, based on official Cherry Studio 2.2.12.
 
     ## Changes
 
-    - [Desktop] Sync upstream 2.2.1 through 2.2.6 while preserving the fork's Chat, Paintings, Translate, Knowledge, Files, Notes, custom assistants, and MCP.
-    - [Chat] Preview Markdown while typing, quote selected text, copy formulas as LaTeX, sort conversations independently of grouping, and drag the centered conversation edges to resize it.
-    - [Models] Update the released provider catalog, including GPT-6.2, Gemini 4, Seedream 5.5, and Command Code.
-    - [Knowledge] Add multiple URLs together, index OpenDocument and RTF files, and use MinerU 4.1.
-    - [Preview] Render PlantUML locally and use PaddleOCR VL models for image OCR.
-    - [Performance] Improve startup, global search, and page switching, and remove desktop PostHog usage analytics.
+    - [Desktop] Sync upstream 2.2.7 through 2.2.12 while preserving the fork's Chat, Paintings, Translate, Knowledge, Files, Notes, custom assistants, and MCP.
+    - [Local Models] Run GGUF chat models locally with hardware-aware recommendations and resumable downloads, and manage local models from the redesigned library.
+    - [Models] Show providers as independent rows even when they share a preset, support reordering and additional instances, and refresh the released provider catalog and overrides.
+    - [Paintings] Add Google Nano Banana 3 with 8K output, adaptive aspect ratios, transparent backgrounds, upscaling, layered SVG output, and a zoomable mask editor.
+    - [Chat] Add message-header display controls, compact live process groups, smoother streamed replies, queued follow-up ordering fixes, and safer topic clearing with draft preservation.
+    - [Knowledge and Notes] Reuse stored vectors for unchanged items, add Force Reindex, improve notes import and folder handling, and refine knowledge list and search behavior.
+    - [MCP and Backup] Refresh MCP event subscriptions, reject disabled tools without approval cards, improve MCP package install compatibility, and fix backup and archive cleanup edge cases.
+    - [Settings and UI] Adopt the upstream settings layout and control refinements, improve Global Search and previews, and keep the fork's update feed and reduced desktop telemetry.
 
     ## Fixes
 
-    - [Selection Assistant] Restore web-grounded explanations after the stream command refactor dropped the search override; keep the configured quick assistant's MCP tools.
-    - [Chat] Improve OpenAI-compatible request recovery, DeepSeek tool-call continuity, and MCP tool schema compatibility.
-    - [Knowledge and Notes] Preserve Unicode text, legacy file encodings, note image paths, and rich-text table contents. Reindex previously affected knowledge files.
-    - [MCP and Backup] Fix OAuth and legacy transport recovery, protect memory data on failed saves, and correct backup cleanup, nested S3 paths, and archive cleanup races.
-    - [Fork] Preserve provider deletion and batch deletion, direct-provider PDF translation, provider login settings, HTML previews, and the fork update feed.
+    - [Chat] Fix empty turns from blank reasoning blocks, keep draft and queued message ordering, preserve tool-call continuity, and correct provider error reporting.
+    - [Provider and Models] Fix copied providers, base URL and model listing edge cases, reasoning/tool-call compatibility, and temperature limits.
+    - [Fork] Preserve provider deletion and batch deletion, direct-provider PDF translation, provider login settings, HTML previews, and retired-feature navigation filtering.
 
     ## Upgrade notes
 
@@ -253,26 +282,26 @@ releaseInfo:
     Setup builds update from this fork; portable builds require a manual update. Cherry Cloud sign-in remains unavailable. Windows executables are not Authenticode-signed.
 
     <!--LANG:zh-CN-->
-    # Cherry Studio 2.2.6-kx.1
+    # Cherry Studio 2.2.12-kx.1
 
-    基于 Cherry Studio 官方 2.2.6 的 Kon-x Windows x64 定制版。
+    基于 Cherry Studio 官方 2.2.12 的 Kon-x Windows x64 定制版。
 
     ## 变更
 
-    - [桌面] 同步上游 2.2.1 至 2.2.6，保留本 fork 的聊天、绘画、翻译、知识库、文件、笔记、自定义助手和 MCP。
-    - [聊天] 输入时预览 Markdown，引用选中文字，复制公式 LaTeX，独立设置会话分组与排序，并拖动居中会话边缘调整宽度。
-    - [模型] 更新正式版服务商目录，包括 GPT-6.2、Gemini 4、Seedream 5.5 和 Command Code。
-    - [知识库] 批量添加网址，索引 OpenDocument 与 RTF 文件，并支持 MinerU 4.1。
-    - [预览] 本地渲染 PlantUML，使用 PaddleOCR VL 模型识别图片。
-    - [性能] 改进启动、全局搜索及页面切换，移除桌面端 PostHog 使用统计。
+    - [桌面] 同步上游 2.2.7 至 2.2.12，保留本 fork 的聊天、绘画、翻译、知识库、文件、笔记、自定义助手和 MCP。
+    - [本地模型] 支持在本地运行 GGUF 聊天模型，提供硬件感知推荐和可续传下载，并在重新设计的本地模型管理页面中管理模型。
+    - [模型] 即使多个服务商共享同一预设也以独立行展示，支持排序和添加实例，并更新正式版服务商目录及定制覆盖。
+    - [绘画] 新增 Google Nano Banana 3，支持 8K 输出、自适应比例、透明背景、无损放大、分层 SVG 输出及可缩放蒙版编辑器。
+    - [聊天] 增加消息头部显示设置、紧凑的实时过程分组，改进流式输出流畅度、排队消息顺序和清空会话时的草稿保留。
+    - [知识库与笔记] 未变更内容复用已有向量，新增强制重建索引，并改进笔记导入、文件夹处理及知识库列表和搜索体验。
+    - [MCP 与备份] 刷新 MCP 事件订阅，禁用工具不再弹出审批卡片，改进 MCP 安装包兼容性，并修复备份和归档清理边界问题。
+    - [设置与界面] 采用上游设置布局与控件优化，改进全局搜索和预览，保留本 fork 的更新源及精简后的桌面端统计。
 
     ## 修复
 
-    - [划词助手] 修复聊天流重构遗漏搜索参数导致解释不再联网的问题，继续使用快捷助手配置的 MCP 工具。
-    - [聊天] 改进 OpenAI 兼容接口的请求恢复、DeepSeek 工具调用续聊及 MCP 工具格式兼容性。
-    - [知识库与笔记] 正确保留 Unicode 文字、旧文件编码、笔记图片路径和富文本表格内容。此前受影响的知识库文件需要重新索引。
-    - [MCP 与备份] 修复 OAuth 及旧传输协议恢复，保护保存失败时的记忆数据，并修复备份清理、嵌套 S3 路径及归档清理竞态。
-    - [定制] 保留服务商删除与批量删除、直连服务商的 PDF 翻译、登录窗口设置、HTML 预览及本 fork 更新源。
+    - [聊天] 修复空白思考块导致的空回复，保持草稿与排队消息顺序，保留工具调用上下文并修正服务商错误提示。
+    - [服务商与模型] 修复复制服务商、基础地址和模型列表边界问题，以及推理/工具调用兼容性和温度限制。
+    - [定制] 保留服务商删除与批量删除、直连服务商的 PDF 翻译、登录窗口设置、HTML 预览及已移除功能导航过滤。
 
     ## 升级说明
 

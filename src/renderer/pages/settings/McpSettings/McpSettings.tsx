@@ -206,9 +206,9 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
     }
   }
 
-  const refreshCatalog = useEffectEvent((kind: 'prompts' | 'resources') => {
+  const refreshCatalog = useEffectEvent((kind: 'prompts' | 'resources' | 'events') => {
     if (kind === 'prompts') void fetchPrompts()
-    else void fetchResources()
+    else if (kind === 'resources') void fetchResources()
   })
   useEffect(() => {
     if (!server.isActive) return

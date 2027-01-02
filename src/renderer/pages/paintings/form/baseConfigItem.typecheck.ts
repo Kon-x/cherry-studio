@@ -1,7 +1,7 @@
 import type { BaseConfigItem } from './baseConfigItem'
 
 function acceptConfigItem(item: BaseConfigItem): void {
-  void item
+  item
 }
 
 // @ts-expect-error slider defaults must be numeric
@@ -24,21 +24,21 @@ function assertDiscriminatedFields(item: BaseConfigItem): void {
     const initialValue: number = item.initialValue
     const min: number = item.min
     const max: number = item.max
-    void [initialValue, min, max]
+    ;[initialValue, min, max]
   }
 
   if (item.type === 'select') {
     const options = item.options
     const initialValue: string | undefined = item.initialValue
-    void [options, initialValue]
+    ;[options, initialValue]
   }
 
   if (item.type === 'customSize') {
     const widthKey: string = item.widthKey
     const heightKey: string = item.heightKey
     const sizeKey: string = item.sizeKey
-    void [widthKey, heightKey, sizeKey, item.validation]
+    ;[widthKey, heightKey, sizeKey, item.validation]
   }
 }
 
-void assertDiscriminatedFields
+assertDiscriminatedFields

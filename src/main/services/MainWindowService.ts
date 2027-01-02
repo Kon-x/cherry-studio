@@ -7,12 +7,13 @@ import { app, dialog, nativeImage, nativeTheme, screen, session, shell } from 'e
 import { application } from '@application'
 import { loggerService } from '@logger'
 import { installDevtoolsExtensions } from '@main/core/devtools'
-import { BaseService, DependsOn, Emitter, type Event, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
+import { BaseService, Emitter, type Event, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
 import { isLinux, isLinuxWayland, isMac, isWin } from '@main/core/platform'
 import { isAppRendererUrl } from '@main/core/security/validateSender'
 import { getTitleBarOverlay, syncTitleBarOverlayWithTheme } from '@main/core/window/titleBarOverlay'
 import { WindowType } from '@main/core/window/types'
 import { t } from '@main/i18n'
+import { desktopRegionService } from '@main/services/DesktopRegionService'
 import { openRequestPath } from '@main/services/file'
 import { fitMainWindowBounds, resolveMainWindowOptions } from '@main/services/mainWindowBounds'
 import { resetMainRendererTabAttachDelivery } from '@main/services/mainWindowNavigation'
@@ -42,7 +43,6 @@ const DUPLICATE_LAUNCH_GRACE_SECONDS = 10
 
 @Injectable('MainWindowService')
 @ServicePhase(Phase.WhenReady)
-@DependsOn(['DesktopRegionService'])
 export class MainWindowService extends BaseService {
   private readonly _onMainWindowCreated: Emitter<BrowserWindow>
   public readonly onMainWindowCreated: Event<BrowserWindow>
@@ -477,7 +477,7 @@ export class MainWindowService extends BaseService {
     })
     if (response === 0) {
       await shell.openExternal(
-        application.get('DesktopRegionService').getEdition() === 'cn'
+        desktopRegionService.getEdition() === 'cn'
           ? 'https://cherryai.com.cn/download'
           : 'https://cherryai.com/download'
       )

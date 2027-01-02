@@ -23,7 +23,7 @@ beforeEach(() => {
   HTMLElement.prototype.scrollIntoView ??= vi.fn()
   mockUsePreference.mockReturnValue(['', vi.fn()])
   ipcRequest.mockImplementation(async (route: string) => {
-    if (route === 'export.obsidian.get_vaults') return [{ name: 'Notes', path: '/vaults/Notes' }]
+    if (route === 'export.obsidian.get_vaults') return [{ id: 'notes-id', name: 'Notes', path: '/vaults/Notes' }]
     if (route === 'export.obsidian.get_files')
       return [
         { path: 'Projects', name: 'Projects', type: 'folder' },
@@ -125,7 +125,8 @@ describe('Obsidian export destination', () => {
     mockUsePreference.mockReturnValue(['Renamed vault', vi.fn()])
     const { submit } = await openExport('Meeting', '', ObsidianProcessingMethod.APPEND)
     const params = await submit()
-    expect(params.get('vault')).toBe('Notes')
+    expect(ipcRequest).toHaveBeenCalledWith('export.obsidian.get_files', { vaultId: 'notes-id' })
+    expect(params.get('vault')).toBe('notes-id')
   })
 
   it('keeps a title typed on an existing note when moving to the root', async () => {
@@ -141,11 +142,15 @@ describe('Obsidian export destination', () => {
 
   it('keeps the active vault tree when a previous scan finishes late', async () => {
     const slowScan = Promise.withResolvers<{ name: string; path: string; type: 'folder' }[]>()
-    ipcRequest.mockImplementation(async (route: string, input?: { vaultName: string }) => {
+    ipcRequest.mockImplementation(async (route: string, input?: { vaultId: string }) => {
       if (route === 'export.obsidian.get_vaults')
-        return ['Notes', 'Work', 'Personal'].map((name) => ({ name, path: '/vaults/' + name }))
-      if (input?.vaultName === 'Work') return slowScan.promise
-      if (input?.vaultName === 'Personal') return [{ path: 'Journal', name: 'Journal', type: 'folder' }]
+        return ['Notes', 'Work', 'Personal'].map((name) => ({
+          id: name.toLowerCase() + '-id',
+          name,
+          path: '/vaults/' + name
+        }))
+      if (input?.vaultId === 'work-id') return slowScan.promise
+      if (input?.vaultId === 'personal-id') return [{ path: 'Journal', name: 'Journal', type: 'folder' }]
       return []
     })
     const { select, submit, confirm } = await openExport('Meeting', '', ObsidianProcessingMethod.APPEND)
@@ -157,7 +162,7 @@ describe('Obsidian export destination', () => {
     await select('Journal')
     const params = await submit()
     expect([params.get('vault'), params.get('file'), params.get('append')]).toEqual([
-      'Personal',
+      'personal-id',
       'Journal/Meeting.md',
       'true'
     ])

@@ -1,14 +1,44 @@
-import { Linter } from 'eslint'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { describe, expect, it } from 'vitest'
 
-import plugin from '../scroll-area.mjs'
+const require = createRequire(import.meta.url)
+const binary = join(dirname(require.resolve('oxlint/package.json')), 'bin/oxlint')
+const plugin = fileURLToPath(new URL('../scroll-area.mjs', import.meta.url))
+
+let counter = 0
 
 function lint(source: string) {
-  return new Linter().verify(source, {
-    languageOptions: { ecmaVersion: 'latest', sourceType: 'module', parserOptions: { ecmaFeatures: { jsx: true } } },
-    plugins: { 'cherry-scroll-area': plugin },
-    rules: { 'cherry-scroll-area/no-container-padding': 'error' }
-  })
+  const directory = mkdtempSync(join(tmpdir(), 'cherry-scroll-area-'))
+  try {
+    const file = join(directory, `probe${counter++}.tsx`)
+    const config = join(directory, '.oxlintrc.json')
+    writeFileSync(
+      config,
+      JSON.stringify({
+        categories: { correctness: 'off' },
+        jsPlugins: [plugin],
+        rules: { 'cherry-scroll-area/no-container-padding': 'error' }
+      })
+    )
+    writeFileSync(file, source)
+    const result = spawnSync(process.execPath, [binary, '--config', config, '--format', 'json', file], {
+      encoding: 'utf8'
+    })
+    if (result.error) throw result.error
+    const parsed = JSON.parse(result.stdout)
+    return (parsed.diagnostics ?? []).map((d: { code?: string; message?: string }) => ({
+      ruleId: (d.code ?? '').replace(/^([\w-]+)\(([^)]+)\)$/, '$1/$2'),
+      message: d.message
+    }))
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 }
 
 const named = 'import { ScrollArea } from "@cherrystudio/ui";'

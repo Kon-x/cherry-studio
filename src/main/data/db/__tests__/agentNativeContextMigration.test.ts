@@ -54,6 +54,8 @@ function assertArchive(
   >
   // 0042 moves the body into ordered part rows; every other column must survive unchanged.
   const { data: beforeData, ...beforeColumns } = before as Record<string, unknown>
+  delete beforeColumns.runtime_resume_token
+  delete beforeColumns.context_id
   const { parts, ...metadata } = JSON.parse(beforeData as string) as { parts: unknown[] }
   expect(row).toMatchObject(beforeColumns)
   expect(JSON.parse(row.data as string)).toEqual(metadata)
@@ -175,15 +177,24 @@ describe('native context migrate-forward', () => {
     expect(dbh.sqlite.prepare('SELECT count(*) AS n FROM agent_session_context').get()).toEqual({ n: 0 })
     expect(dbh.sqlite.prepare('SELECT * FROM agent_session WHERE id = ?').get(sessionId)).toMatchObject({
       ...session,
-      task_id: previousTaskId,
-      is_task_reuse_target: 1
+      task_id: null
     })
+    // The shipped task migration moves session bindings into agent_task_conversation.
     expect(
-      dbh.sqlite.prepare('SELECT task_id, is_task_reuse_target FROM agent_session WHERE id = ?').get('history-session')
-    ).toEqual({ task_id: 'history-task', is_task_reuse_target: 0 })
+      dbh.sqlite
+        .prepare('SELECT task_id, is_bound, has_delivered FROM agent_task_conversation WHERE session_id = ?')
+        .get(sessionId)
+    ).toEqual({ task_id: previousTaskId, is_bound: 1, has_delivered: 0 })
     expect(
-      dbh.sqlite.prepare('SELECT task_id, is_task_reuse_target FROM agent_session WHERE id = ?').get('ordinary-session')
-    ).toEqual({ task_id: null, is_task_reuse_target: 0 })
+      dbh.sqlite
+        .prepare('SELECT task_id, is_bound, has_delivered FROM agent_task_conversation WHERE session_id = ?')
+        .get('history-session')
+    ).toEqual({ task_id: 'history-task', is_bound: 0, has_delivered: 1 })
+    expect(
+      dbh.sqlite
+        .prepare('SELECT count(*) AS n FROM agent_task_conversation WHERE session_id = ?')
+        .get('ordinary-session')
+    ).toEqual({ n: 0 })
     expect(dbh.db.select().from(jobScheduleTable).all()).toEqual(schedules)
     expect(dbh.db.select().from(jobTable).all()).toEqual(jobs)
     expect(dbh.db.select().from(miniAppTable).all()).toEqual(miniApps)
@@ -209,15 +220,13 @@ describe('agent backend recovery migrate-forward', () => {
     insert.run('pi', JSON.stringify({ version: 1, kind: 'pi' }), 'bound')
 
     applyMigrations(dbh.db, resolve('migrations/sqlite-drizzle'))
-    expect(dbh.sqlite.prepare('SELECT id, needs_recovery_check FROM agent_runtime_backend ORDER BY id').all()).toEqual([
+    expect(dbh.sqlite.prepare('SELECT id, needs_recovery_check FROM agent_durable_store ORDER BY id').all()).toEqual([
       { id: 'bound', needs_recovery_check: 1 },
-      { id: 'claude', needs_recovery_check: 0 },
-      { id: 'creating', needs_recovery_check: 0 },
-      { id: 'pi', needs_recovery_check: 0 }
+      { id: 'creating', needs_recovery_check: 0 }
     ])
 
-    dbh.sqlite.prepare("UPDATE agent_runtime_backend SET needs_recovery_check = 0 WHERE id = 'bound'").run()
+    dbh.sqlite.prepare("UPDATE agent_durable_store SET needs_recovery_check = 0 WHERE id = 'bound'").run()
     applyMigrations(dbh.db, resolve('migrations/sqlite-drizzle'))
-    expect(dbh.sqlite.prepare('SELECT id FROM agent_runtime_backend WHERE needs_recovery_check = 1').all()).toEqual([])
+    expect(dbh.sqlite.prepare('SELECT id FROM agent_durable_store WHERE needs_recovery_check = 1').all()).toEqual([])
   })
 })

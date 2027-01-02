@@ -97,7 +97,7 @@ export function useToolApproval(
       } catch (error) {
         setOptimisticSubmitted(false)
         logger.error('Tool approval response failed', error as Error)
-        notifyError?.(t('message.tools.approvalError', 'Failed to send approval'))
+        notifyError?.(t('message.tools.approvalError'))
       }
     },
     [match, notifyError, respondToolApproval, t]

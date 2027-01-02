@@ -28,6 +28,7 @@ import type { FileSchemas } from './files'
 import type { GroupSchemas } from './groups'
 import type { JobSchemas } from './jobs'
 import type { KnowledgeSchemas } from './knowledges'
+import type { McpAutomationSchemas } from './mcpAutomations'
 import type { McpServerSchemas } from './mcpServers'
 import type { MessageSchemas } from './messages'
 import type { ModelSchemas } from './models'
@@ -64,6 +65,7 @@ export type ApiSchemas = AssertValidSchemas<
     TranslateSchemas &
     FileSchemas &
     McpServerSchemas &
+    McpAutomationSchemas &
     KnowledgeSchemas &
     NoteSchemas &
     NotificationSchemas &

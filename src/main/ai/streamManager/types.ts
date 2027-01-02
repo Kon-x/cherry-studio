@@ -2,11 +2,14 @@ import type { Span } from '@opentelemetry/api'
 import type { UIMessageChunk } from 'ai'
 
 import type { AcceptedToolResults } from '@main/ai/messages/AcceptedToolResults'
+import type { ProviderExchangeAttempt } from '@main/ai/observability'
+import type { Event } from '@main/core/lifecycle'
 import type { CompactionAnchorData } from '@shared/ai/compaction'
 import type { ExecutionFailure } from '@shared/ai/executionFailure'
 import type { ExecutionId } from '@shared/ai/executionIdentity'
+import type { LivePartPatch, TimelinePlacement } from '@shared/ai/messageProjection'
 import type { StreamChunkPayload, TopicStreamStatus } from '@shared/ai/transport'
-import type { CherryUIMessage, MessageRuntimeTiming } from '@shared/data/types/message'
+import type { CherryMessagePart, CherryUIMessage, MessageRuntimeTiming } from '@shared/data/types/message'
 import type { SerializedError } from '@shared/types/error'
 
 import type { StreamLifecycle } from './lifecycle/StreamLifecycle'
@@ -58,6 +61,8 @@ export interface StreamDoneResult extends TerminalOutcome {
   isTopicDone?: boolean
   timings?: TransportTimings
   runtimeTiming?: MessageRuntimeTiming
+  /** Populated by PersistenceListener when a seemingly successful turn had no renderable output. */
+  downgradedError?: { error: SerializedError; failure: ExecutionFailure }
 }
 
 export interface StreamPausedResult extends TerminalOutcome {
@@ -91,7 +96,32 @@ export interface StreamErrorResult extends TerminalOutcome {
 
 // ── StreamListener ──────────────────────────────────────────────────
 
-export type AiStreamSource = { kind: 'chunks'; stream: ReadableStream<UIMessageChunk> }
+export type ExecutionPart = {
+  readonly partId: string
+  readonly pos: number | null
+  readonly payload: CherryMessagePart
+}
+
+export type MessageStreamEvent = UIMessageChunk
+
+export type AgentPartChange =
+  | Exclude<LivePartPatch<TimelinePlacement>, { type: 'part-put' | 'part-add' | 'part-tool-terminal' }>
+  | (Extract<LivePartPatch<TimelinePlacement>, { type: 'part-add' }> & { readonly archiveMessageId: string })
+  | (Extract<LivePartPatch<TimelinePlacement>, { type: 'part-put' }> & {
+      readonly terminalPatch?: Extract<LivePartPatch<TimelinePlacement>, { type: 'part-tool-terminal' }>
+      readonly archiveMessageId: string
+    })
+
+export interface AgentMessageStreamSource {
+  kind: 'messages'
+  stream: ReadableStream<MessageStreamEvent>
+  onPart: Event<AgentPartChange>
+  onMessageReconciled: Event<readonly ExecutionPart[]>
+  readParts(): readonly ExecutionPart[]
+}
+
+/** One content producer per execution: either SDK chunks or an Agent owner. */
+export type AiStreamSource = { kind: 'chunks'; stream: ReadableStream<UIMessageChunk> } | AgentMessageStreamSource
 
 export interface StreamListener {
   /** A durable caller (scheduled job) publishes its own final result. */
@@ -111,7 +141,9 @@ export interface StreamListener {
   ): void
   readonly content?: {
     readonly snapshot: (message: CherryUIMessage, source: AiStreamSource['kind']) => void
+    readonly part: (change: AgentPartChange) => void
   }
+  onApprovalResolved?(approvalId: string, toolCallId: string, approved: boolean): void
   onDone(result: StreamDoneResult): void | Promise<void>
   onPaused(result: StreamPausedResult): void | Promise<void>
   /** The original exception is available only to in-process prompt listeners. */
@@ -122,6 +154,11 @@ export interface StreamListener {
 
 // ── StreamExecution ─────────────────────────────────────────────────
 
+export interface CompactionAnchor {
+  id: string
+  data: CompactionAnchorData
+}
+
 /**
  * One model's execution within an ActiveStream. Single-model topics have
  * one entry; multi-model selections have N entries
@@ -129,6 +166,8 @@ export interface StreamListener {
  */
 export interface StreamExecution {
   readMessage?: () => CherryUIMessage
+  providerExchangeAttempt?: ProviderExchangeAttempt
+  nativeTurnId?: string
   /** Stable user-task identity across retries and tool-approval continuations. */
   taskIds?: readonly string[]
   /** Agent input identity survives a queued turn receiving a new execution attempt. */
@@ -161,7 +200,7 @@ export interface StreamExecution {
    * reaches `finalMessage`, and the marker vanishes on reload. Collected here
    * and merged into the accumulated snapshot before persistence.
    */
-  compactionAnchors?: Array<{ id: string; data: CompactionAnchorData }>
+  compactionAnchors?: Array<CompactionAnchor & { insertIndex: number }>
   /** Tool outputs too large to send, by toolCallId. Serves `ai.tool.get_result` until persisted. */
   deferredOutputs?: Map<string, unknown>
   acceptedToolResults?: AcceptedToolResults
@@ -169,6 +208,7 @@ export interface StreamExecution {
    *  own. Non-empty ⇒ the topic surfaces `awaiting-approval`; drives the `topic.stream.statuses` cache. */
   pendingApprovalToolCallIds?: Set<string>
   resolvedToolApprovals?: Map<string, boolean>
+  approvalTiming?: MessageRuntimeTiming
   /** Approval ids already published during this execution. */
   publishedApprovalIds?: Set<string>
   error?: SerializedError

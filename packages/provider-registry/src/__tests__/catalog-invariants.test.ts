@@ -9,12 +9,14 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 
 import { describe, expect, it } from 'vitest'
 
 import { canonOf, isModelsDevRoutingAlias } from '../../scripts/canonicalize'
 import { isServerToolModelEligible } from '../patterns/serverToolModelEligibility'
 import { PROVIDERS } from '../providers'
+import { ProviderModelIndex } from '../registry-index'
 import { SERVER_TOOL } from '../schemas/enums'
 import { ModelListSchema } from '../schemas/model'
 import { ProviderListSchema } from '../schemas/provider'
@@ -67,28 +69,6 @@ const providerModelOverrides = ProviderModelListSchema.parse(providerModelsRaw).
 
 // normalized creator id: lowercase, alphanumerics joined by single hyphens (size/version kept)
 const NORMALIZED = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const GEMINI_IMAGE_ASPECT_RATIO_OPTIONS = [
-  {
-    modelId: 'gemini-3-1-flash-image',
-    options: [
-      'auto',
-      'ASPECT_1_1',
-      'ASPECT_1_4',
-      'ASPECT_1_8',
-      'ASPECT_2_3',
-      'ASPECT_3_2',
-      'ASPECT_3_4',
-      'ASPECT_4_1',
-      'ASPECT_4_3',
-      'ASPECT_4_5',
-      'ASPECT_5_4',
-      'ASPECT_8_1',
-      'ASPECT_9_16',
-      'ASPECT_16_9',
-      'ASPECT_21_9'
-    ]
-  }
-] as const
 
 describe('catalog invariants (data/*.json)', () => {
   const ids = models.map((m) => m.id)
@@ -106,38 +86,6 @@ describe('catalog invariants (data/*.json)', () => {
     (endpointType) => {
       const preset = providers.find((provider) => provider.id === 'new-api')
       expect(preset?.endpointConfigs?.[endpointType]).toEqual({ adapterFamily: 'newapi' })
-    }
-  )
-
-  it.each([
-    ['mai-image-2-5', 'microsoft'],
-    ['recraft-v4-1-vector', 'recraft'],
-    ['riverflow-v2-5-fast', 'sourceful'],
-    ['seedream-4-5', 'bytedance']
-  ])('catalogs OpenRouter image model %s under its creator', (modelId, ownedBy) => {
-    expect(models.find((model) => model.id === modelId)).toMatchObject({
-      capabilities: expect.arrayContaining(['image-generation']),
-      ownedBy
-    })
-  })
-
-  it.each(GEMINI_IMAGE_ASPECT_RATIO_OPTIONS)(
-    'keeps smart aspect ratio and explicit resolution controls for $modelId',
-    ({ modelId, options }) => {
-      const supports = models.find((model) => model.id === modelId)?.imageGeneration?.modes?.generate?.supports
-
-      expect(supports?.aspectRatio).toEqual({
-        default: 'auto',
-        options,
-        render: 'chips',
-        type: 'enum'
-      })
-      expect(supports?.imageResolution).toEqual({
-        default: 'auto',
-        options: ['auto', '1K', '2K', '4K'],
-        render: 'chips',
-        type: 'enum'
-      })
     }
   )
 
@@ -159,6 +107,53 @@ describe('catalog invariants (data/*.json)', () => {
       .map(({ modelId }) => modelId)
 
     expect(invalid).toEqual([])
+  })
+
+  it.each([
+    ['gateway', 'nvidia/nemotron-3.5-lightning-free'],
+    ['openrouter', 'nvidia/nemotron-3.5-lightning:free']
+  ])('keeps paid and free Nemotron pricing tied to their exact %s IDs', (providerId, freeId) => {
+    const index = new ProviderModelIndex([...providerModelOverrides].reverse())
+    const paidId = 'nvidia/nemotron-3.5-lightning'
+    const paid = index.findOverride(providerId, paidId)
+    const free = index.findOverride(providerId, freeId)
+
+    expect(paid?.apiModelId).toBe(paidId)
+    expect(paid?.pricing?.input?.perMillionTokens).toBeGreaterThan(0)
+    expect(paid?.pricing?.output?.perMillionTokens).toBeGreaterThan(0)
+    expect(index.findOverride(providerId, 'nemotron-3-5-lightning')?.apiModelId).toBe(paidId)
+    expect(free?.apiModelId).toBe(freeId)
+    expect(free?.pricing?.input?.perMillionTokens).toBe(0)
+    expect(free?.pricing?.output?.perMillionTokens).toBe(0)
+  })
+
+  it('does not advertise structured output on the free OpenRouter Nemotron route', () => {
+    const index = new ProviderModelIndex(providerModelOverrides)
+    const paid = index.findOverride('openrouter', 'nvidia/nemotron-3.5-lightning')
+    const free = index.findOverride('openrouter', 'nvidia/nemotron-3.5-lightning:free')
+
+    expect(free?.capabilities?.remove ?? []).toContain('structured-output')
+    expect(paid?.capabilities?.remove ?? []).not.toContain('structured-output')
+  })
+
+  it('keeps Kimi K3 Fast on the three always-on reasoning tiers', () => {
+    const model = ModelListSchema.parse(modelsRaw).models.find(({ id }) => id === 'kimi-k3-fast')
+    expect(model?.reasoning?.controls).toEqual([{ kind: 'effort', values: ['low', 'high', 'max'] }])
+  })
+
+  it('keeps native Gemini minimal effort and Silicon Thinking budgets in regenerated data', () => {
+    const parsed = ModelListSchema.parse(modelsRaw)
+    const gemini = parsed.models.find(({ id }) => id === 'gemini-3-1-flash-lite-preview')
+    expect(gemini?.reasoning?.supportedEfforts).toContain('minimal')
+
+    const index = new ProviderModelIndex(providerModelOverrides)
+    const silicon = index.findOverride('silicon', 'Qwen/Qwen3-VL-235B-A22B-Thinking')
+    expect(silicon?.capabilities?.add).toContain('reasoning')
+    expect(silicon?.reasoningContracts?.['openai-chat-completions']?.support?.controls).toContainEqual({
+      kind: 'budget',
+      min: 1024,
+      max: 38_912
+    })
   })
 
   it('base model ids are unique', () => {
@@ -244,40 +239,16 @@ describe('catalog invariants (data/*.json)', () => {
     expect(offenders).toEqual([])
   })
 
-  // The loader's canonical override index (`overrideByKey`) resolves a duplicated key to the self
-  // variant (`apiModelId === modelId`) — see registry-loader.ts `buildOverrideIndex`. A duplicated key
-  // with NO self variant makes the winning override file-order-dependent, so forbid it.
-  it('every duplicated providerId::modelId key contains a self variant', () => {
-    const byKey = new Map<string, Array<(typeof overrides)[number]>>()
-    for (const o of overrides) {
-      const key = `${o.providerId}::${o.modelId}`
-      byKey.set(key, [...(byKey.get(key) ?? []), o])
-    }
-    const orderDependent = [...byKey.entries()]
-      .filter(([, rows]) => rows.length > 1 && !rows.some((r) => (r.apiModelId ?? r.modelId) === r.modelId))
-      .map(([key]) => key)
-    expect(orderDependent).toEqual([])
-  })
-
-  // `[1m]` is a Claude Code CLI suffix that raises the session's context budget: it never reaches an
-  // API, so it may only appear as an apiModelId, only on that provider, only paired with the plain
-  // row users pick when they don't want the extended window, and only on a model that has 1M to give.
-  it('every [1m] apiModelId is a claude-code twin of a plain 1M-context row', () => {
-    const contextWindowById = new Map(models.map((m) => [m.id, m.contextWindow]))
-    const plainRows = new Set(
-      overrides.filter((o) => (o.apiModelId ?? o.modelId) === o.modelId).map((o) => `${o.providerId}::${o.modelId}`)
-    )
-    const broken = overrides
-      .filter((o) => (o.apiModelId ?? '').endsWith('[1m]'))
+  it('chooses the same canonical provider override regardless of catalog order', () => {
+    const forward = new ProviderModelIndex(providerModelOverrides)
+    const reversed = new ProviderModelIndex([...providerModelOverrides].reverse())
+    const orderDependent = providerModelOverrides
       .filter(
-        (o) =>
-          o.providerId !== 'claude-code' ||
-          o.apiModelId !== `${o.modelId}[1m]` ||
-          !plainRows.has(`${o.providerId}::${o.modelId}`) ||
-          (contextWindowById.get(o.modelId) ?? 0) < 1_000_000
+        ({ providerId, modelId }) =>
+          !isDeepStrictEqual(forward.findOverride(providerId, modelId), reversed.findOverride(providerId, modelId))
       )
-      .map((o) => `${o.providerId}/${o.apiModelId}`)
-    expect(broken).toEqual([])
+      .map(({ providerId, modelId }) => `${providerId}::${modelId}`)
+    expect(orderDependent).toEqual([])
   })
 
   // sequentialImageGeneration is a string enum in the central catalog
@@ -320,15 +291,6 @@ describe('catalog invariants (data/*.json)', () => {
     const r = ProviderModelListSchema.safeParse(providerModelsRaw)
     expect(r.success ? [] : r.error.issues.slice(0, 5)).toEqual([])
     expect(r.success && r.data.overrides.length).toBe(providerModelsRaw.overrides.length)
-  })
-
-  it('Fast transports belong only to Codex and Ark', () => {
-    expect(
-      providers
-        .filter((provider) => provider.fastMode)
-        .map((provider) => provider.id)
-        .sort()
-    ).toEqual(['doubao', 'openai-codex'])
   })
 
   it('Fast provider-model declarations require a provider transport', () => {

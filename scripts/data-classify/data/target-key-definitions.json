@@ -181,6 +181,13 @@
       "description": "Whether the user confirmed the automatic reading disclosure"
     },
     {
+      "targetKey": "feature.local_model.chat_settings",
+      "type": "PreferenceTypes.LocalChatModelSettings",
+      "defaultValue": {},
+      "status": "classified",
+      "description": "Local chat inference settings by installed model bundle id"
+    },
+    {
       "targetKey": "feature.local_model.hardware_acceleration.enabled",
       "type": "boolean",
       "defaultValue": true,
@@ -193,6 +200,20 @@
       "defaultValue": false,
       "status": "classified",
       "description": "Keep intermediate assistant text in the response lane while tools and reasoning remain folded (v2 new feature, no v1 source)"
+    },
+    {
+      "targetKey": "chat.message.expand_live_process",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Expand active process groups to show every live step instead of collapsing to the latest single row (v2 new feature, no v1 source)"
+    },
+    {
+      "targetKey": "chat.message.show_header",
+      "type": "boolean",
+      "defaultValue": true,
+      "status": "classified",
+      "description": "Show the avatar, name, model and time above assistant messages (v2 new feature, no v1 source)"
     },
     {
       "targetKey": "chat.web_search.default_search_keywords_provider",
@@ -214,6 +235,13 @@
       "defaultValue": true,
       "status": "classified",
       "description": "Prefer model-native web search and URL fetching over configured services when both are available"
+    },
+    {
+      "targetKey": "chat.gen_ui.enabled",
+      "type": "boolean",
+      "defaultValue": true,
+      "status": "classified",
+      "description": "Offer the render_ui tool and its prompt section in Assistant topics and Agent sessions (v2 new feature, no v1 source)"
     },
     {
       "targetKey": "chat.web_search.compression.cutoff_limit",
@@ -337,6 +365,20 @@
       "description": "Left sidebar shortcuts, an ordered list of generic resource targets with provider-owned activation"
     },
     {
+      "targetKey": "ui.mode",
+      "type": "'efficiency' | 'minimal'",
+      "defaultValue": "efficiency",
+      "status": "classified",
+      "description": "Main window interface mode; efficiency preserves the full workspace navigation"
+    },
+    {
+      "targetKey": "ui.tabs.connected",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Visually connect the active tab to the content area"
+    },
+    {
       "targetKey": "ui.launchpad.app_order",
       "type": "PreferenceTypes.SidebarFavorite[]",
       "defaultValue": [],
@@ -384,6 +426,13 @@
       "defaultValue": true,
       "status": "classified",
       "description": "Exponential backoff between retry attempts (v2 新增，非迁移)"
+    },
+    {
+      "targetKey": "image.retry.max_attempts",
+      "type": "number",
+      "defaultValue": 2,
+      "status": "classified",
+      "description": "Max direct image-generation retries for transient errors; 0 disables retries (v2 新增，非迁移)"
     },
     {
       "targetKey": "chat.context_settings.enabled",
@@ -809,7 +858,11 @@
       "targetKey": "shortcut.chat.message.quote_selection",
       "type": "PreferenceTypes.PreferenceShortcutType",
       "defaultValue": {
-        "binding": ["CommandOrControl", "Shift", "Y"],
+        "binding": [
+          "CommandOrControl",
+          "Shift",
+          "Y"
+        ],
         "enabled": true
       },
       "status": "classified",
@@ -1128,6 +1181,34 @@
       "description": "Allow self-signed/unverifiable TLS certificates for WebDAV backup transport (v2 new feature, no v1 source)"
     },
     {
+      "targetKey": "data.backup.local.sync_start",
+      "type": "number",
+      "defaultValue": null,
+      "status": "classified",
+      "description": "Minutes after local midnight (0-1439) anchoring the automatic backup schedule; null keeps interval-only scheduling (v2 new feature, no v1 source)"
+    },
+    {
+      "targetKey": "data.backup.nutstore.sync_start",
+      "type": "number",
+      "defaultValue": null,
+      "status": "classified",
+      "description": "Minutes after local midnight (0-1439) anchoring the automatic backup schedule; null keeps interval-only scheduling (v2 new feature, no v1 source)"
+    },
+    {
+      "targetKey": "data.backup.s3.sync_start",
+      "type": "number",
+      "defaultValue": null,
+      "status": "classified",
+      "description": "Minutes after local midnight (0-1439) anchoring the automatic backup schedule; null keeps interval-only scheduling (v2 new feature, no v1 source)"
+    },
+    {
+      "targetKey": "data.backup.webdav.sync_start",
+      "type": "number",
+      "defaultValue": null,
+      "status": "classified",
+      "description": "Minutes after local midnight (0-1439) anchoring the automatic backup schedule; null keeps interval-only scheduling (v2 new feature, no v1 source)"
+    },
+    {
       "targetKey": "feature.translate.enable_temperature",
       "type": "boolean",
       "defaultValue": false,
@@ -1161,6 +1242,27 @@
       "defaultValue": "none",
       "status": "classified",
       "description": "Reasoning effort for the translate model; 'none' reproduces the hardcoded behaviour that predates this setting (v2 new feature, no v1 source)"
+    },
+    {
+      "targetKey": "feature.remote_access.relay_enabled",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Enable outbound Relay connections independently of the LAN listener."
+    },
+    {
+      "targetKey": "feature.remote_access.relay_origin",
+      "type": "string",
+      "defaultValue": "",
+      "status": "classified",
+      "description": "Explicit HTTPS origin of the Relay service; contains no credentials."
+    },
+    {
+      "targetKey": "feature.remote_access.relay_mode",
+      "type": "PreferenceTypes.RemoteRelayMode",
+      "defaultValue": "auto",
+      "status": "classified",
+      "description": "Official or self-hosted Relay. Auto preserves an existing custom origin and otherwise uses Official."
     },
     {
       "targetKey": "feature.voice.dictation.mouse_hold_enabled",
@@ -1431,6 +1533,14 @@
           "visible": true
         },
         {
+          "id": "mcp_servers",
+          "visible": true
+        },
+        {
+          "id": "automations",
+          "visible": true
+        },
+        {
           "id": "plan",
           "visible": true
         },
@@ -1488,6 +1598,20 @@
       "defaultValue": false,
       "status": "classified",
       "description": "Allow dragging conversation edges to resize centered column width when wide layout mode is off"
+    },
+    {
+      "targetKey": "chat.code.html_artifact.default_view",
+      "type": "PreferenceTypes.HtmlArtifactDefaultView",
+      "defaultValue": "preview",
+      "status": "classified",
+      "description": "Default view mode for HTML artifacts ('preview' or 'code')"
+    },
+    {
+      "targetKey": "chat.input.context_usage_format",
+      "type": "PreferenceTypes.ContextUsageDisplayFormat",
+      "defaultValue": "compact",
+      "status": "classified",
+      "description": "Display format for token counts in composer context usage indicator"
     }
   ]
 }

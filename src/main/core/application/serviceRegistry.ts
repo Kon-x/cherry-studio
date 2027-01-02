@@ -3,14 +3,17 @@ import { DataApiService } from '@data/DataApiService'
 import { DbService } from '@data/db/DbService'
 import { PreferenceService } from '@data/PreferenceService'
 import { AiService } from '@main/ai/AiService'
-import { AsrInferenceService, TtsInferenceService } from '@main/ai/localModel'
+import { TtsInferenceService } from '@main/ai/localModel'
+import { AsrInferenceService } from '@main/ai/localModel'
 import { EmbeddingInferenceService } from '@main/ai/localModel'
+import { LlmInferenceService } from '@main/ai/localModel'
 import { LocalModelService } from '@main/ai/localModel'
 import { OcrInferenceService } from '@main/ai/localModel'
+import { McpEventSubscriptionService } from '@main/ai/mcp/events/McpEventSubscriptionService'
 import { McpAppViewService } from '@main/ai/mcp/McpAppViewService'
 import { McpCatalogService } from '@main/ai/mcp/McpCatalogService'
-import { McpPackageService } from '@main/ai/mcp/McpPackageService'
 import { McpRuntimeService } from '@main/ai/mcp/McpRuntimeService'
+import { McpTaskService } from '@main/ai/mcp/tasks/McpTaskService'
 import { NodeTraceService, TraceStorageService } from '@main/ai/observability'
 import { AiStreamManager } from '@main/ai/streamManager'
 import { VoiceSessionService } from '@main/ai/voice/VoiceSessionService'
@@ -24,13 +27,12 @@ import { WindowManager } from '@main/core/window/WindowManager'
 import { FileProcessingService, TesseractRuntimeService } from '@main/features/fileProcessing'
 import { KnowledgeService, KnowledgeVectorStoreService } from '@main/features/knowledge'
 import { IpcApiService } from '@main/ipc/IpcApiService'
-import { AnalyticsService } from '@main/services/AnalyticsService'
+import { AnalyticsService } from '@main/services/analytics/AnalyticsService'
 import { AppMenuService } from '@main/services/AppMenuService'
 import { AppService } from '@main/services/AppService'
 import { AppUpdaterService } from '@main/services/AppUpdaterService'
-import { ArtifactBackfillService } from '@main/services/ArtifactBackfillService'
 import { AutoBackupService } from '@main/services/AutoBackupService'
-import { BinaryManager } from '@main/services/binaryManager'
+import { BinaryManager, PowerShellRuntimeService } from '@main/services/binaryManager'
 import { CherryCloudNotificationService } from '@main/services/cherryCloud/CherryCloudNotificationService'
 import { CherryCloudService } from '@main/services/cherryCloud/CherryCloudService'
 import { CherryInModelSyncService } from '@main/services/CherryInModelSyncService'
@@ -38,7 +40,6 @@ import { CitationPreviewService } from '@main/services/CitationPreviewService'
 import { CommandService } from '@main/services/CommandService'
 import { ConversationNavigationService } from '@main/services/ConversationNavigationService'
 import { ConversationNotificationService } from '@main/services/ConversationNotificationService'
-import { DesktopRegionService } from '@main/services/DesktopRegionService'
 import { DoctorService } from '@main/services/diagnostics'
 import { ErrorReportingService } from '@main/services/errorReporting'
 import {
@@ -46,7 +47,8 @@ import {
   FileManager,
   FileIntakeService,
   FileEditService,
-  FileObservationService
+  FileObservationService,
+  FileSaveStreamService
 } from '@main/services/file'
 import { LogRetentionService } from '@main/services/LogRetentionService'
 import { MainNetworkDevtoolsService } from '@main/services/mainNetworkDevtools'
@@ -58,6 +60,7 @@ import { OAuthRuntimeService } from '@main/services/oauth/runtime/OAuthRuntimeSe
 import { OfficialAnnouncementService } from '@main/services/OfficialAnnouncementService'
 import { OvmsManager } from '@main/services/OvmsManager'
 import { PdfTranslationService } from '@main/services/PdfTranslationService'
+import { ProcessManager } from '@main/services/process'
 import { ProtocolService } from '@main/services/protocol/ProtocolService'
 import { ProviderRegistryUpdaterService } from '@main/services/ProviderRegistryUpdaterService'
 import { ProxyService } from '@main/services/proxy/ProxyService'
@@ -74,7 +77,6 @@ import { ThemeService } from '@main/services/ThemeService'
 import { TrashService } from '@main/services/trash'
 import { TrayService } from '@main/services/TrayService'
 import { UsageBudgetNotificationService } from '@main/services/UsageBudgetNotificationService'
-import { WebSearchService } from '@main/services/webSearch'
 import { WebviewService } from '@main/services/WebviewService'
 
 /**
@@ -118,16 +120,17 @@ export const services = {
   CommandService,
   ConversationNavigationService,
   CitationPreviewService,
-  DesktopRegionService,
   CherryCloudService,
   CherryCloudNotificationService,
   FileManager,
   FileEditService,
+  FileSaveStreamService,
   FileIntakeService,
   DirectoryTreeManager,
   FileObservationService,
   FileProcessingService,
   PowerService,
+  ProcessManager,
   RuntimeActivityService,
   SelectionService,
   ShortcutService,
@@ -143,12 +146,11 @@ export const services = {
   NetworkService,
   StorageMonitorService,
   DoctorService,
+  WebviewService,
   LogRetentionService,
   PythonService,
   SandboxService,
   TrayService,
-  WebSearchService,
-  WebviewService,
   OAuthRuntimeService,
   MainWindowService,
   NotificationService,
@@ -156,11 +158,13 @@ export const services = {
   UsageBudgetNotificationService,
   OfficialAnnouncementService,
   QuickAssistantService,
-  McpPackageService,
   McpRuntimeService,
+  McpTaskService,
+  McpEventSubscriptionService,
   McpCatalogService,
   McpAppViewService,
   BinaryManager,
+  PowerShellRuntimeService,
   PdfTranslationService,
   AiService,
   VoiceSessionService,
@@ -169,11 +173,11 @@ export const services = {
   TtsInferenceService,
   EmbeddingInferenceService,
   OcrInferenceService,
+  LlmInferenceService,
   LocalModelService,
   KnowledgeService,
   KnowledgeVectorStoreService,
   AppUpdaterService,
-  ArtifactBackfillService,
   AutoBackupService,
   ProviderRegistryUpdaterService,
   CherryInModelSyncService,

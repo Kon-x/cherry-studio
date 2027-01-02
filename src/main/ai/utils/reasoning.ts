@@ -1,13 +1,14 @@
 import type { Assistant } from '@shared/data/types/assistant'
+import type { Model } from '@shared/data/types/model'
 
-/** Extract user-defined request parameters from assistant settings. */
-export function getCustomParameters(assistant: Assistant): Record<string, any> {
+/** Extract user-defined request parameters for the selected model. */
+export function getCustomParameters(model: Pick<Model, 'customParameters'>): Record<string, unknown> {
   return (
-    assistant.settings?.customParameters?.reduce<Record<string, unknown>>((acc, param) => {
+    model.customParameters?.reduce<Record<string, unknown>>((acc, param) => {
       if (!param.name?.trim()) return acc
 
-      if (param.type === 'json') {
-        const value = param.value as string
+      if (param.type === 'json' && typeof param.value === 'string') {
+        const { value } = param
         if (value === 'undefined') return { ...acc, [param.name]: undefined }
         try {
           return { ...acc, [param.name]: JSON.parse(value) }
@@ -27,4 +28,27 @@ export function getReasoningTagName(modelId: string | undefined): string {
   if (modelId?.includes('gemini')) return 'thought'
   if (modelId?.includes('seed-oss-36b')) return 'seed:think'
   return 'think'
+}
+
+/** Extract user-defined request parameters from assistant settings. */
+export function getAssistantCustomParameters(assistant?: Pick<Assistant, 'settings'> | null): Record<string, unknown> {
+  const params = assistant?.settings?.customParameters
+  if (!params?.length) return {}
+  return (
+    params.reduce<Record<string, unknown>>((acc, param) => {
+      if (!param.name?.trim()) return acc
+
+      if (param.type === 'json') {
+        const value = param.value as string
+        if (value === 'undefined') return { ...acc, [param.name]: undefined }
+        try {
+          return { ...acc, [param.name]: JSON.parse(value) }
+        } catch {
+          return { ...acc, [param.name]: value }
+        }
+      }
+
+      return { ...acc, [param.name]: param.value }
+    }, {}) ?? {}
+  )
 }

@@ -28,12 +28,9 @@ test('Crawl4AI defaults to Cloud and exposes setup help', async ({ mainWindow: p
   })
   await openSettings(page)
   await expect(page.locator('[data-ui="settings.view"]')).toBeVisible({ timeout: 60_000 })
+  await page.locator('[data-ui="settings.navigation"]').getByRole('button', { name: 'Tools', exact: true }).click()
   await page
-    .locator('[data-ui="settings.navigation"]')
-    .getByRole('button', { name: 'Built-in Tools', exact: true })
-    .click()
-  await page
-    .getByRole('navigation', { name: 'Built-in Tools', exact: true })
+    .getByRole('navigation', { name: 'Tools', exact: true })
     .getByRole('button', { name: 'Web Search', exact: true })
     .click()
   const section = page.locator('section[aria-labelledby="web-search-fetchUrls-title"]')

@@ -50,6 +50,7 @@ describe('McpSettings utils', () => {
       id: '@provider/fetch',
       name: 'Fetch',
       url: 'https://example.com/mcp',
+      sourcePluginId: 'owner-plugin',
       createdAt: '2026-06-01T00:00:00.000Z',
       updatedAt: '2026-06-01T00:00:00.000Z',
       isActive: false
@@ -66,11 +67,14 @@ describe('McpSettings utils', () => {
       name: 'Fetch',
       createdAt: '2026-06-01T00:00:00.000Z',
       updatedAt: '2026-06-01T00:00:00.000Z',
+      sourcePluginId: 'owner-plugin',
+      headers: { Authorization: 'Bearer literal#value' },
       isActive: true
     })
 
     expect(updateDto).toEqual({
       name: 'Fetch',
+      headers: { Authorization: 'Bearer literal#value' },
       isActive: true
     })
   })

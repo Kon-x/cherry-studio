@@ -694,8 +694,8 @@ describe('buildAgentParams provider resolution', () => {
     { value: 'auto', withTools: true, expected: { type: 'auto' } },
     { value: 'any', withTools: true, expected: { type: 'any' } },
     { value: 'required', withTools: true, expected: { type: 'any' } },
-    { value: 'none', withTools: true, expected: undefined },
-    { value: 'any', withTools: true, override: 'none' as const, expected: undefined },
+    { value: 'none', withTools: true, expected: { type: 'none' } },
+    { value: 'any', withTools: true, override: 'none' as const, expected: { type: 'none' } },
     { value: 'any', withTools: true, override: 'auto' as const, expected: { type: 'auto' } },
     { value: 'any', withTools: true, streaming: true, expected: { type: 'any' } },
     { value: 'any', withTools: true, streaming: true, stepChoice: 'auto' as const, expected: { type: 'auto' } },
@@ -977,6 +977,7 @@ describe('buildAgentParams provider resolution', () => {
       await aiCoreGenerateText<AppProviderSettingsMap>(result.sdkConfig.providerId, result.sdkConfig.providerSettings, {
         model: result.sdkConfig.modelId,
         prompt: 'hello',
+        tools: { lookup: { inputSchema: z.object({}) } },
         maxOutputTokens: result.options.maxOutputTokens,
         providerOptions: result.options.providerOptions
       })
@@ -2513,7 +2514,9 @@ describe('buildAgentParams — caller-owned context', () => {
       })
       const provider = makeProvider({
         defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
-        endpointConfigs: { [ENDPOINT_TYPE.OPENAI_RESPONSES]: { adapterFamily: 'openai' } }
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_RESPONSES]: { adapterFamily: 'openai', dialect: { developerRole: true } }
+        }
       })
       const model = makeModel({
         apiModelId: 'gpt-5',

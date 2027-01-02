@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -106,7 +106,18 @@ if (projects.length) {
     values.group === 'platform'
       ? execFileSync(
           'git',
-          ['ls-files', '-z', '--', 'src/main', 'src/shared', 'native/system-speech', 'packages/sandbox/tests'],
+          [
+            'ls-files',
+            '--cached',
+            '--others',
+            '--exclude-standard',
+            '-z',
+            '--',
+            'src/main',
+            'src/shared',
+            'native/system-speech',
+            'packages/sandbox/tests'
+          ],
           {
             cwd: root,
             encoding: 'utf8'
@@ -114,6 +125,7 @@ if (projects.length) {
         )
           .split('\0')
           .filter((file) => {
+            if (!existsSync(join(root, file))) return false
             if (!/\.(test|spec)\.tsx?$/.test(file) || file.startsWith('packages/sandbox/tests/acceptance/'))
               return false
             if (file.startsWith('packages/sandbox/tests/'))

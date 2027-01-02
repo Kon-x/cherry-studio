@@ -1,5 +1,7 @@
 export { AiStreamAdmissionError } from './admission'
 export { AiStreamManager } from './AiStreamManager'
+export { persistentChatContextProvider } from './context/PersistentChatContextProvider'
+export type { MainDispatchRequest } from './context/dispatch'
 export { PersistenceListener } from './listeners/PersistenceListener'
 export { SseListener } from './listeners/SseListener'
 export { TraceFlushListener } from './listeners/TraceFlushListener'
@@ -9,11 +11,16 @@ export type { PersistAssistantInput, PersistedAssistant, PersistenceBackend } fr
 export {
   dropEmptyContentParts,
   finalizeInterruptedParts,
+  hasRenderableTurnContent,
   stripTransientStatusParts
 } from './persistence/PersistenceBackend'
 export type {
   ActiveStream,
   AiStreamSource,
+  AgentPartChange,
+  AgentMessageStreamSource,
+  ExecutionPart,
+  MessageStreamEvent,
   AiStreamAttachRequest,
   AiStreamAttachResponse,
   AiStreamDetachRequest,
@@ -30,6 +37,3 @@ export type {
   StreamListener,
   StreamPausedResult
 } from './types'
-export type { MainDispatchRequest } from './context/dispatch'
-
-export { persistentChatContextProvider } from './context/PersistentChatContextProvider'

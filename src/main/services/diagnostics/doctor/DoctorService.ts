@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { application } from '@application'
 import { BaseService, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
 import { isPortable } from '@main/core/platform'
+import { desktopRegionService } from '@main/services/DesktopRegionService'
 import { isDataApiNotFoundError } from '@shared/data/api/errors'
 import { createUniqueModelId } from '@shared/data/types/model'
 import {
@@ -461,7 +462,7 @@ export class DoctorService extends BaseService {
     const info = await collectDiagnosticSystemInfo(new Set<DiagnosticWarning>())
     return {
       version: info.application?.version ?? 'unknown',
-      edition: application.get('DesktopRegionService').getEdition(),
+      edition: desktopRegionService.getEdition(),
       channel: preferences.get('app.dist.test_plan.enabled') ? preferences.get('app.dist.test_plan.channel') : 'latest',
       platform: info.operatingSystem.platform,
       arch: info.operatingSystem.arch,
