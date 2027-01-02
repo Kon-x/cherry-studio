@@ -52,7 +52,18 @@ test('shows the provider fallback notice after a real search dispatch', async ({
       }
       const body = await readBody(request)
       chatRequests.push(body)
-      const hasToolResult = body.messages.some((message: { role?: string }) => message.role === 'tool')
+      const previousCall = body.messages.filter((message: { role?: string }) => message.role === 'assistant').at(-1)
+        ?.tool_calls?.[0]?.function?.name
+      const advertised = new Set(body.tools?.map((tool: { function: { name: string } }) => tool.function.name))
+      const nextCall =
+        previousCall === 'tool_search'
+          ? { name: 'tool_invoke', arguments: { name: 'web_search', params: { query } } }
+          : previousCall
+            ? undefined
+            : advertised.has('web_search')
+              ? { name: 'web_search', arguments: { query } }
+              : { name: 'tool_search', arguments: { query: 'Search the web', verbose: true } }
+      if (nextCall && !advertised.has(nextCall.name)) throw new Error(`Unadvertised fixture tool ${nextCall.name}`)
       response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
       const chunk = (delta: object, finishReason: string | null) => {
         response.write(
@@ -60,7 +71,7 @@ test('shows the provider fallback notice after a real search dispatch', async ({
         )
       }
       chunk({ role: 'assistant', content: '' }, null)
-      if (hasToolResult) {
+      if (!nextCall) {
         chunk({ content: 'The fallback search completed.' }, null)
         chunk({}, 'stop')
       } else {
@@ -69,9 +80,9 @@ test('shows the provider fallback notice after a real search dispatch', async ({
             tool_calls: [
               {
                 index: 0,
-                id: 'call-fallback',
+                id: `call-fallback-${nextCall.name}`,
                 type: 'function',
-                function: { name: 'web_search', arguments: JSON.stringify({ query }) }
+                function: { name: nextCall.name, arguments: JSON.stringify(nextCall.arguments) }
               }
             ]
           },
@@ -265,6 +276,10 @@ test('shows the provider fallback notice after a real search dispatch', async ({
       true
     )
   } finally {
+    await testInfo.attach('Dispatch journal', {
+      body: JSON.stringify({ chatRequests, deepSeekRequests, exaRequests }, null, 2),
+      contentType: 'application/json'
+    })
     await Promise.all(
       servers.map(
         (server) =>

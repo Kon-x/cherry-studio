@@ -10,14 +10,14 @@ test('fresh profiles open Chat and the launchpad offers only the six retained ap
 
   // Sortable also exposes a button role on each tile's keyboard activator.
   await expect(apps.getByRole('button').and(apps.locator('button'))).toHaveText([
-    'Conversations',
+    'Chat',
     'Paintings',
     'Translation',
     'Knowledge Base',
     'Files',
     'Notes'
   ])
-  await apps.getByRole('button', { name: 'Conversations', exact: true }).and(apps.locator('button')).click()
+  await apps.getByRole('button', { name: 'Chat', exact: true }).and(apps.locator('button')).click()
   await expect(uiLocator(mainWindow, 'chat.composer').filter({ visible: true })).toBeVisible()
 })
 
