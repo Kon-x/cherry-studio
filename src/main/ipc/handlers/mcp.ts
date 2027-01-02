@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { application } from '@application'
 import { discoverLocalMcpServers } from '@main/ai/mcp/localMcpDiscovery'
+import { mcpPackageService } from '@main/ai/mcp/McpPackageService'
 import { readMcpResourcePreview } from '@main/ai/mcp/resourcePreview'
 import type { mcpRequestSchemas } from '@shared/ipc/schemas/mcp'
 import type { IpcHandlersFor } from '@shared/ipc/types'
@@ -41,8 +42,8 @@ export const mcpHandlers: IpcHandlersFor<typeof mcpRequestSchemas> = {
   'mcp.server.cancel_authorization': async ({ serverId }) => {
     application.get('McpRuntimeService').cancelAuthorization(serverId)
   },
-  'mcp.server.refresh_tools': async ({ serverId }, { senderId }) => {
-    await application.get('McpCatalogService').refreshTools(serverId, senderId)
+  'mcp.server.refresh_tools': async ({ serverId }) => {
+    await application.get('McpCatalogService').refreshTools(serverId)
   },
   'mcp.server.list_skills': async ({ serverId, requestId, includeDisabled }, { senderId }) => {
     if (!senderId) throw new Error('MCP skill discovery requires a managed window')
@@ -107,6 +108,9 @@ export const mcpHandlers: IpcHandlersFor<typeof mcpRequestSchemas> = {
   'mcp.request.cancel': async ({ requestId }, { senderId }) => {
     if (senderId) application.get('McpRuntimeService').cancelDesktopRequest(senderId, requestId)
   },
+  // Package upload.
+  'mcp.package.upload_dxt': async ({ buffer, fileName }) => mcpPackageService.uploadDxt(buffer, fileName),
+  'mcp.package.upload_mcpb': async ({ buffer, fileName }) => mcpPackageService.uploadMcpb(buffer, fileName),
   // Legacy package launch preview resolution for trust confirmation.
   'mcp.package.get_resolved_config': async ({ serverId }) =>
     application.get('McpRuntimeService').getEffectivePackageLaunchConfig(serverId),
@@ -122,9 +126,5 @@ export const mcpHandlers: IpcHandlersFor<typeof mcpRequestSchemas> = {
     application.get('McpEventSubscriptionService').resumeSubscription(subscriptionId),
   'mcp.events.delete_subscription': async ({ subscriptionId }) =>
     application.get('McpEventSubscriptionService').deleteSubscription(subscriptionId),
-  'mcp.events.kill_all': async () => application.get('McpEventSubscriptionService').killAll(),
-  'mcp.package.upload_dxt': async ({ buffer, fileName }) =>
-    application.get('McpPackageService').uploadDxt(buffer, fileName),
-  'mcp.package.upload_mcpb': async ({ buffer, fileName }) =>
-    application.get('McpPackageService').uploadMcpb(buffer, fileName)
+  'mcp.events.kill_all': async () => application.get('McpEventSubscriptionService').killAll()
 }

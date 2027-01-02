@@ -2,7 +2,7 @@ import * as path from 'node:path'
 
 import { application } from '@application'
 
-interface BaseMcpPackageManifest {
+export interface BaseMcpPackageManifest {
   name: string
   display_name?: string
   version: string

@@ -12,7 +12,6 @@ import { OcrInferenceService } from '@main/ai/localModel'
 import { McpEventSubscriptionService } from '@main/ai/mcp/events/McpEventSubscriptionService'
 import { McpAppViewService } from '@main/ai/mcp/McpAppViewService'
 import { McpCatalogService } from '@main/ai/mcp/McpCatalogService'
-import { McpPackageService } from '@main/ai/mcp/McpPackageService'
 import { McpRuntimeService } from '@main/ai/mcp/McpRuntimeService'
 import { McpTaskService } from '@main/ai/mcp/tasks/McpTaskService'
 import { NodeTraceService, TraceStorageService } from '@main/ai/observability'
@@ -41,7 +40,6 @@ import { CitationPreviewService } from '@main/services/CitationPreviewService'
 import { CommandService } from '@main/services/CommandService'
 import { ConversationNavigationService } from '@main/services/ConversationNavigationService'
 import { ConversationNotificationService } from '@main/services/ConversationNotificationService'
-import { DesktopRegionService } from '@main/services/DesktopRegionService'
 import { DoctorService } from '@main/services/diagnostics'
 import { ErrorReportingService } from '@main/services/errorReporting'
 import {
@@ -79,7 +77,6 @@ import { ThemeService } from '@main/services/ThemeService'
 import { TrashService } from '@main/services/trash'
 import { TrayService } from '@main/services/TrayService'
 import { UsageBudgetNotificationService } from '@main/services/UsageBudgetNotificationService'
-import { WebSearchService } from '@main/services/webSearch/WebSearchService'
 import { WebviewService } from '@main/services/WebviewService'
 
 /**
@@ -108,7 +105,6 @@ import { WebviewService } from '@main/services/WebviewService'
 export const services = {
   MainNetworkDevtoolsService,
   WindowManager,
-  WebSearchService,
   UtilityProcessManager,
   DbService,
   CacheService,
@@ -150,7 +146,6 @@ export const services = {
   NetworkService,
   StorageMonitorService,
   DoctorService,
-  DesktopRegionService,
   WebviewService,
   LogRetentionService,
   PythonService,
@@ -163,7 +158,6 @@ export const services = {
   UsageBudgetNotificationService,
   OfficialAnnouncementService,
   QuickAssistantService,
-  McpPackageService,
   McpRuntimeService,
   McpTaskService,
   McpEventSubscriptionService,
